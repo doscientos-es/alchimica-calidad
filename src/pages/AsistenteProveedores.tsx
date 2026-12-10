@@ -109,6 +109,15 @@ export function AsistenteProveedores() {
             .map(r => [r.lote_proveedor!, { id: r.lote_proveedor!, materia: r.materia_prima }] as const),
     ]).values()] : []
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
+    // Proveedor: buscar uno existente o añadir uno nuevo (se crea al guardar la recepción)
+    const NUEVO = '\u0000nuevo'
+    const textoProv = (ficha?.proveedor ?? '').trim()
+    const provExiste = proveedores.some(c => c.id.toLowerCase() === textoProv.toLowerCase())
+    const nRecepciones = (n: string) => recepciones.filter(r => r.proveedor.trim().toLowerCase() === n.toLowerCase()).length
+    const opcionesProv = (): { id: string; nuevo?: boolean }[] => [
+        ...(textoProv && !provExiste ? [{ id: NUEVO, nuevo: true }] : []),
+        ...filtrar(proveedores, ficha?.proveedor ?? ''),
+    ]
     const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
         const q = texto.trim().toLowerCase()
         return !q || lista.some(o => o.id.toLowerCase() === q) ? lista : lista.filter(o => o.id.toLowerCase().includes(q))
@@ -265,11 +274,26 @@ export function AsistenteProveedores() {
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                                 <TextField label="Nº Registro entrada" placeholder="ENT-2026-001" required errorMessage={errores.numero_entrada} value={ficha.numero_entrada} onChange={campo('numero_entrada')} />
                                 <TextField label="Fecha de recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
-                                <AutocompleteCombobox label={<><span>Proveedor / Fabricante origen</span><span aria-hidden="true" className="text-destructive ml-0.5">*</span><span className="sr-only"> (obligatorio)</span></>} placeholder="Buscar proveedor…" isRequired allowsCustomValue menuTrigger="focus" filterMode="external"
-                                    errorMessage={errores.proveedor} isInvalid={!!errores.proveedor} emptyState="Ningún proveedor coincide. Puedes escribir uno nuevo."
-                                    items={filtrar(proveedores, ficha.proveedor)} getItemKey={c => c.id} getItemLabel={c => c.id}
+                                <AutocompleteCombobox label={<><span>Proveedor / Fabricante origen</span><span aria-hidden="true" className="text-destructive ml-0.5">*</span><span className="sr-only"> (obligatorio)</span></>} placeholder="Buscar o añadir proveedor…" isRequired allowsCustomValue menuTrigger="focus" filterMode="external"
+                                    errorMessage={errores.proveedor} isInvalid={!!errores.proveedor} emptyState="Aún no hay proveedores. Escribe el nombre para añadir el primero."
+                                    items={opcionesProv()} getItemKey={c => c.id} getItemLabel={c => c.nuevo ? textoProv : c.id}
+                                    renderItem={c => c.nuevo ? (
+                                        <span className="flex items-center gap-2.5 py-0.5">
+                                            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#e1251b] text-white"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></span>
+                                            <span className="flex min-w-0 flex-col"><span className="truncate font-medium">Añadir «{textoProv}»</span><span className="text-xs text-[#71717a]">Nuevo proveedor</span></span>
+                                        </span>
+                                    ) : (
+                                        <span className="flex items-center gap-2.5 py-0.5">
+                                            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-bold text-[#52525b]">{c.id.slice(0, 2).toUpperCase()}</span>
+                                            <span className="flex min-w-0 flex-col"><span className="truncate">{c.id}</span><span className="text-xs text-[#71717a]">{nRecepciones(c.id)} recepción{nRecepciones(c.id) === 1 ? '' : 'es'}</span></span>
+                                        </span>
+                                    )}
                                     inputValue={ficha.proveedor} onInputChange={v => { if (v !== ficha.proveedor) campo('proveedor')(v) }}
-                                    value={proveedores.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={k => k !== null && campo('proveedor')(String(k))} />
+                                    value={proveedores.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={k => { if (k === null) return; if (k === NUEVO) { (document.activeElement as HTMLElement | null)?.blur() } campo('proveedor')(k === NUEVO ? textoProv : String(k)) }}
+                                    description={textoProv ? (provExiste
+                                        ? <span className="inline-flex items-center gap-1 text-[#166534]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Proveedor existente</span>
+                                        : <span className="inline-flex items-center gap-1 text-[#e1251b]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Nuevo proveedor</span>)
+                                        : 'Busca uno existente o escribe un nombre nuevo'} />
                                 <AutocompleteCombobox label="Nº Lote del proveedor" placeholder={lotesProveedor.length ? 'Buscar o escribir lote…' : 'Ej.: 2611-A'} allowsCustomValue menuTrigger="focus" filterMode="external"
                                     emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
                                     items={filtrar(lotesProveedor, ficha.lote_proveedor)} getItemKey={l => l.id} getItemLabel={l => l.id}
