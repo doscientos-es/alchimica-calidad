@@ -106,6 +106,7 @@ export function Admin() {
         if (err) { setAviso({ tipo: 'error', texto: err }); setAEliminar(null); return }
         setAviso({ tipo: 'ok', texto: `Trabajador ${aEliminar.nombre || aEliminar.email} eliminado.` })
         setAEliminar(null)
+        if (editarId === aEliminar.id) cerrarForm()
         cargar()
     }
 
@@ -135,7 +136,7 @@ export function Admin() {
             {formAbierto ? (
                 <h1 className="sr-only">{editarId ? 'Editar trabajador' : 'Nuevo trabajador'}</h1>
             ) : (
-                <div className="flex flex-wrap items-end justify-end gap-4 lg:hidden">
+                <div className="hidden">
                     <h1 className="sr-only">Trabajadores</h1>
                     <button type="button" onClick={() => { setFormAbierto(true); setAviso(null) }} className="flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b]">
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
@@ -169,6 +170,9 @@ export function Admin() {
                     </div>
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur">
                         <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">{editarId ? 'Obligatorio: email.' : 'Obligatorios: email y contraseña inicial.'}</p>
+                        {editando && !editandoMe && (
+                            <button type="button" onClick={() => setAEliminar(editando)} className="cursor-pointer rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#e1251b] sm:hidden">Eliminar</button>
+                        )}
                         <button type="button" onClick={cerrarForm} className="cursor-pointer rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Cancelar</button>
                         <button type="submit" disabled={guardando} className="cursor-pointer rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:opacity-50">{guardando ? 'Guardando…' : editarId ? 'Guardar cambios' : 'Crear trabajador'}</button>
                     </div>
@@ -182,7 +186,47 @@ export function Admin() {
                         Nuevo trabajador
                     </button>
             </EnCabeceraSolo>}
-            {!formAbierto && <section className="mt-6 lg:mt-0 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+            {/* Móvil: lista de trabajadores */}
+            {!formAbierto && (
+                <div className="sm:hidden">
+                    <h1 className="sr-only">Trabajadores</h1>
+                    <div className="flex items-center gap-2">
+                        <SearchField aria-label="Buscar trabajador" placeholder="Buscar trabajador…" value={busqueda} onChange={setBusqueda} className="min-w-0 flex-1" />
+                        <button type="button" aria-label="Nuevo trabajador" onClick={() => { setFormAbierto(true); setAviso(null) }} className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#111111] text-white">
+                            <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                        </button>
+                    </div>
+                    {cargando ? (
+                        <div className="mt-4 space-y-2">{[0, 1, 2].map(i => <div key={i} className="h-16 animate-pulse rounded-xl bg-white" />)}</div>
+                    ) : !visibles.length ? (
+                        <p className="mt-10 text-center text-[13px] text-[#71717a]">Ningún trabajador coincide con la búsqueda.</p>
+                    ) : (
+                        <ul className="mt-4 divide-y divide-[#f4f4f5] overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
+                            {visibles.map(t => {
+                                const nombre = t.nombre || t.email || 'Sin nombre'
+                                const iniciales = nombre.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('')
+                                return (
+                                    <li key={t.id}>
+                                        <button type="button" onClick={() => abrirEdicion(t)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left active:bg-[#fafafa]">
+                                            <span className={'flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ' + (t.activo ? 'bg-[#111111] text-white' : 'bg-[#e4e4e7] text-[#71717a]')}>{iniciales}</span>
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block truncate text-[15px] font-semibold">{nombre}{t.id === yoId && <span className="ml-1.5 text-xs font-normal text-[#71717a]">(tú)</span>}</span>
+                                                {t.nombre && <span className="block truncate text-xs text-[#71717a]">{t.email}</span>}
+                                                <span className="mt-1.5 flex items-center gap-1.5">
+                                                    <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (t.rol === 'admin' ? 'bg-[#111111] text-white' : 'bg-[#f4f4f5] text-[#52525b]')}>{t.rol === 'admin' ? 'Admin' : 'Usuario'}</span>
+                                                    <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (t.activo ? 'bg-[#e8f5ec] text-[#166534]' : 'bg-[#f4f4f5] text-[#71717a]')}>{t.activo ? 'Activo' : 'Desactivado'}</span>
+                                                </span>
+                                            </span>
+                                            <svg className="size-4 shrink-0 text-[#d4d4d8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                                        </button>
+                                    </li>
+                                )
+                            })}
+                        </ul>
+                    )}
+                </div>
+            )}
+            {!formAbierto && <section className="max-sm:hidden mt-6 lg:mt-0 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
                 <div className="flex flex-wrap items-center gap-3 border-b border-[#e4e4e7] px-5 py-3">
                     <h2 className="text-[13px] font-semibold">Usuarios</h2>
                     <SearchField aria-label="Buscar trabajador" placeholder="Buscar por nombre, email o rol…" value={busqueda} onChange={setBusqueda} className="ml-auto w-full sm:w-72" />
