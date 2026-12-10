@@ -3,6 +3,8 @@ import Toast from '../components/Toast'
 import { ConfirmDialog, SearchField, SelectField, TextField } from '@doscientos/ui'
 import { useSearchParams } from 'react-router-dom'
 import { auth, supabase } from '../lib/auth'
+import { Segmentado } from '../components/Segmentado'
+import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Trabajador = { id: string; email: string | null; nombre: string | null; rol: string; activo: boolean; created_at: string }
 
@@ -131,17 +133,10 @@ export function Admin() {
         <div className="w-full">
             {/* Cabecera */}
             {formAbierto ? (
-                <div>
-                    <nav aria-label="Ruta" className="flex items-center gap-1.5 text-[13px] text-[#71717a]">
-                        <button type="button" className="cursor-pointer hover:text-[#e1251b] hover:underline" onClick={cerrarForm}>Trabajadores</button>
-                        <span className="text-[#d4d4d8]">/</span>
-                        <span className="text-[#111111]">{editarId ? (editando?.nombre || editando?.email || 'Editar') : 'Nuevo'}</span>
-                    </nav>
-                    <h1 className="mt-1 text-lg font-semibold tracking-tight">{editarId ? 'Editar trabajador' : 'Nuevo trabajador'}</h1>
-                </div>
+                <h1 className="sr-only">{editarId ? 'Editar trabajador' : 'Nuevo trabajador'}</h1>
             ) : (
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                    <h1 className="text-lg font-semibold tracking-tight">Trabajadores</h1>
+                <div className="flex flex-wrap items-end justify-end gap-4 lg:hidden">
+                    <h1 className="sr-only">Trabajadores</h1>
                     <button type="button" onClick={() => { setFormAbierto(true); setAviso(null) }} className="flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b]">
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
                         Nuevo trabajador
@@ -153,7 +148,7 @@ export function Admin() {
 
             {/* Alta de trabajador */}
             {formAbierto && (
-                <form onSubmit={crear} className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+                <form onSubmit={crear} className="overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
                     <div className="border-b border-[#e4e4e7] px-5 py-3">
                         <h2 className="text-[13px] font-semibold">Datos de acceso</h2>
                     </div>
@@ -161,17 +156,19 @@ export function Admin() {
                         <TextField label="Nombre completo" placeholder="Ej.: Marta Puig Soler" value={nuevo.nombre} onChange={v => setNuevo({ ...nuevo, nombre: v })} />
                         <TextField label="Email" type="email" required placeholder="nombre@alchibesa.com" autoComplete="off" value={nuevo.email} onChange={v => setNuevo({ ...nuevo, email: v })} />
                         <TextField label={editarId ? 'Nueva contraseña' : 'Contraseña inicial'} type="password" required={!editarId} minLength={8} autoComplete="new-password" placeholder={editarId ? 'Déjala vacía para no cambiarla' : 'Mínimo 8 caracteres'} description={editarId ? 'Solo si quieres cambiarla. Mínimo 8 caracteres.' : 'La persona podrá cambiarla después.'} value={nuevo.password} onChange={v => setNuevo({ ...nuevo, password: v })} />
-                        <SelectField label="Rol" items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                        <div className="sm:hidden"><Segmentado label="Rol" opciones={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} valor={nuevo.rol} onChange={k => setNuevo({ ...nuevo, rol: k })} deshabilitado={editandoMe} descripcion={editandoMe ? 'No puedes cambiar tu propio rol.' : undefined} /></div>
+                        <SelectField className="max-sm:hidden" label="Rol" items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
                             isDisabled={editandoMe} description={editandoMe ? 'No puedes cambiar tu propio rol.' : undefined}
                             value={nuevo.rol} onChange={k => k !== null && setNuevo({ ...nuevo, rol: String(k) })} />
-                        {editarId && (
-                            <SelectField label="Acceso" items={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                        {editarId && (<>
+                            <div className="sm:hidden"><Segmentado label="Acceso" opciones={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} valor={nuevo.activo ? 'si' : 'no'} onChange={k => setNuevo({ ...nuevo, activo: k === 'si' })} deshabilitado={editandoMe} descripcion={editandoMe ? 'No puedes desactivarte a ti mismo.' : 'Desactivado: no puede entrar en la aplicación.'} /></div>
+                            <SelectField className="max-sm:hidden" label="Acceso" items={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
                                 isDisabled={editandoMe} description={editandoMe ? 'No puedes desactivarte a ti mismo.' : 'Desactivado: no puede entrar en la aplicación.'}
                                 value={nuevo.activo ? 'si' : 'no'} onChange={k => k !== null && setNuevo({ ...nuevo, activo: k === 'si' })} />
-                        )}
+                        </>)}
                     </div>
-                    <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur">
-                        <p className="mr-auto text-xs text-[#71717a]">{editarId ? 'Obligatorio: email.' : 'Obligatorios: email y contraseña inicial.'}</p>
+                    <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur">
+                        <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">{editarId ? 'Obligatorio: email.' : 'Obligatorios: email y contraseña inicial.'}</p>
                         <button type="button" onClick={cerrarForm} className="cursor-pointer rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Cancelar</button>
                         <button type="submit" disabled={guardando} className="cursor-pointer rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:opacity-50">{guardando ? 'Guardando…' : editarId ? 'Guardar cambios' : 'Crear trabajador'}</button>
                     </div>
@@ -179,7 +176,13 @@ export function Admin() {
             )}
 
             {/* Lista */}
-            {!formAbierto && <section className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+            {!formAbierto && <EnCabeceraSolo>
+                    <button type="button" onClick={() => { setFormAbierto(true); setAviso(null) }} className="flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b]">
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                        Nuevo trabajador
+                    </button>
+            </EnCabeceraSolo>}
+            {!formAbierto && <section className="mt-6 lg:mt-0 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
                 <div className="flex flex-wrap items-center gap-3 border-b border-[#e4e4e7] px-5 py-3">
                     <h2 className="text-[13px] font-semibold">Usuarios</h2>
                     <SearchField aria-label="Buscar trabajador" placeholder="Buscar por nombre, email o rol…" value={busqueda} onChange={setBusqueda} className="ml-auto w-full sm:w-72" />

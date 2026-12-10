@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
+import { Segmentado } from '../components/Segmentado'
+import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
 type Tramo = { fecha_envio: string; fecha_respuesta: string }
@@ -38,7 +40,7 @@ const fichaVacia = (numero = ''): Ficha => ({
 })
 
 export function AperturaReclamaciones() {
-    const { perfil } = useOutletContext<ContextoApp>()
+    const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
     const [filas, setFilas] = useState<Fila[] | null>(null)
     const [busqueda, setBusqueda] = useState('')
@@ -105,11 +107,35 @@ export function AperturaReclamaciones() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Clientes = proveedores registrados en Recepción de proveedores, con sus lotes
+    const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
+    useEffect(() => {
+        supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
+            .then(({ data }) => setRecepciones(data ?? []))
+    }, [])
+    const clientes = [...new Set(recepciones.map(r => r.proveedor.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map(c => ({ id: c }))
+    const lotesCliente = ficha ? [...new Map(recepciones
+        .filter(r => r.lote_proveedor && r.proveedor.trim().toLowerCase() === ficha.cliente.trim().toLowerCase())
+        .map(r => [r.lote_proveedor!, { id: r.lote_proveedor!, materia: r.materia_prima }])).values()] : []
+
+    // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
+    const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
+        const q = texto.trim().toLowerCase()
+        return !q || lista.some(o => o.id.toLowerCase() === q) ? lista : lista.filter(o => o.id.toLowerCase().includes(q))
+    }
+
     const campo = (k: keyof Ficha) => (v: string) => {
         setFicha(f => f && { ...f, [k]: v })
         if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
     }
     const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
+
+    // Identificador de la ficha en la barra superior
+    const idFicha = ficha ? (ficha.id ? ficha.numero : 'Nueva') : null
+    useEffect(() => {
+        setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
+        return () => setFichaAbierta(null)
+    }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
     const tramo = (codigo: string, k: keyof Tramo, v: string) =>
         setFicha(f => f && { ...f, circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? { fecha_envio: '', fecha_respuesta: '' }), [k]: v } } })
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
@@ -186,14 +212,20 @@ export function AperturaReclamaciones() {
             {!ficha || (ficha.id !== null && ficha.id !== idUrl) ? (
                 <>
                     {/* ---------- LISTADO ---------- */}
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <h1 className="text-lg font-semibold tracking-tight">Reclamaciones</h1>
+                    <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
+                        <h1 className="sr-only">Reclamaciones</h1>
                         <button type="button" onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva reclamación
                         </button>
                     </div>
-                    <section className={'mt-6 ' + tarjeta}>
+                    <EnCabeceraSolo>
+                        <button type="button" onClick={nueva} className={btnPrimario}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                            Nueva reclamación
+                        </button>
+                    </EnCabeceraSolo>
+                    <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de reclamaciones</h2>
                             <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, cliente, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
@@ -249,20 +281,19 @@ export function AperturaReclamaciones() {
                     {/* ---------- FICHA ---------- */}
                     <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
                         <div>
-                            <nav aria-label="Ruta" className="flex items-center gap-1.5 text-sm text-[#71717a]">
-                                <Link to="/reclamaciones" onClick={volver} className="hover:text-[#111111]">Reclamaciones</Link>
-                                <span aria-hidden="true">/</span>
-                                <span className="text-[#111111]">{ficha.id ? ficha.numero : 'Nueva'}</span>
-                            </nav>
-                            <div className="mt-1 flex flex-wrap items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-3">
                                 <h1 className="text-lg font-semibold tracking-tight">{ficha.id ? (ficha.cliente || ficha.numero) : 'Nueva reclamación'}</h1>
                                 <span className={claseEstado(ficha.estado)}>{ficha.estado}</span>
                             </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 lg:hidden">
                             {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </div>
+                        <EnCabeceraSolo>
+                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
+                        </EnCabeceraSolo>
                     </div>
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Ficha operativa de reclamación {ficha.numero}</h1>
                     
@@ -274,11 +305,22 @@ export function AperturaReclamaciones() {
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                                 <TextField label="Nº Reclamación" placeholder="RE-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                 <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
-                                <TextField label="Cliente / Razón social" placeholder="Ej.: Construcciones Martí, S.L." required errorMessage={errores.cliente} className="sm:col-span-2" value={ficha.cliente} onChange={campo('cliente')} />
+                                <AutocompleteCombobox label={<><span>Cliente / Razón social</span><span aria-hidden="true" className="text-destructive ml-0.5">*</span><span className="sr-only"> (obligatorio)</span></>} placeholder="Buscar cliente…" isRequired allowsCustomValue
+                                    errorMessage={errores.cliente} isInvalid={!!errores.cliente} emptyState="Ningún cliente coincide. Puedes escribir uno nuevo."
+                                    menuTrigger="focus" filterMode="external" items={filtrar(clientes, ficha.cliente)} getItemKey={c => c.id} getItemLabel={c => c.id}
+                                    inputValue={ficha.cliente} onInputChange={v => { if (v !== ficha.cliente) { campo('cliente')(v); if (ficha.lote) campo('lote')('') } }}
+                                    value={clientes.some(c => c.id === ficha.cliente) ? ficha.cliente : null} onChange={k => k !== null && campo('cliente')(String(k))} />
+                                <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder={ficha.cliente ? (lotesCliente.length ? 'Buscar lote del cliente…' : 'Este cliente no tiene lotes registrados') : 'Elige antes el cliente'}
+                                    isDisabled={!ficha.cliente.trim()} emptyState="Ningún lote de este cliente coincide."
+                                    menuTrigger="focus" filterMode="external" items={filtrar(lotesCliente, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
+                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{l.materia && <span className="text-xs text-[#71717a]">{l.materia}</span>}</span>}
+                                    inputValue={ficha.lote} onInputChange={campo('lote')}
+                                    value={lotesCliente.some(l => l.id === ficha.lote) ? ficha.lote : null}
+                                    onChange={(k, l) => { if (k === null) return; campo('lote')(String(k)); if (!ficha.producto && l?.materia) campo('producto')(l.materia) }} />
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
-                                <TextField label="Nº Lote" placeholder="Ej.: L-26-0153" value={ficha.lote} onChange={campo('lote')} />
                                 <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
-                                <SelectField label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={k => k !== null && campo('estado')(String(k))} />
+                                <div className="sm:hidden"><Segmentado label="Estado" opciones={ESTADOS.map(e => ({ id: e, label: e }))} valor={ficha.estado} onChange={campo('estado')} /></div>
+                                <SelectField className="max-sm:hidden" label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={k => k !== null && campo('estado')(String(k))} />
                                 <SelectField label="Motivo" items={opcionesMotivo} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.motivo || '-'} onChange={k => campo('motivo')(k === null || k === '-' ? '' : String(k))} />
                                 <TextareaField label="Descripción de la incidencia" placeholder="Qué ha pasado, dónde y cómo lo ha detectado el cliente…" className="sm:col-span-2" rows={3} value={ficha.descripcion} onChange={campo('descripcion')} />
                             </div>
@@ -287,7 +329,33 @@ export function AperturaReclamaciones() {
                         {/* 2 */}
                         <section className={tarjeta}>
                             <div className={cabecera}><span className={numero}>2</span><h2 className="text-[13px] font-semibold">Circuito técnico por departamento y tiempos</h2></div>
-                            <div className="overflow-x-auto">
+                            {/* Móvil: un bloque por departamento */}
+                            <ul className="divide-y divide-[#f4f4f5] sm:hidden">
+                                {CIRCUITO.map(c => {
+                                    const t = ficha.circuito[c.codigo] ?? { fecha_envio: '', fecha_respuesta: '' }
+                                    const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
+                                    return (
+                                        <li key={c.codigo} className="px-4 py-4">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <p className="text-[14px] leading-snug font-semibold"><span className="mr-1.5 text-[#a1a1aa]">{c.codigo}</span>{c.tipologia}</p>
+                                                <span className="shrink-0 rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span>
+                                            </div>
+                                            <div className="mt-3 grid grid-cols-2 gap-2">
+                                                <label className="block">
+                                                    <span className="mb-1 block text-xs text-[#71717a]">Envío</span>
+                                                    <Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} />
+                                                </label>
+                                                <label className="block">
+                                                    <span className="mb-1 block text-xs text-[#71717a]">Respuesta</span>
+                                                    <Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} />
+                                                </label>
+                                            </div>
+                                            {dias !== null && dias !== undefined && <p className="mt-2 text-xs text-[#71717a]">Resuelto en <span className="font-semibold text-[#111111] tabular-nums">{dias} {dias === 1 ? 'día' : 'días'}</span></p>}
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                            <div className="overflow-x-auto max-sm:hidden">
                                 <table className="w-full min-w-[760px] text-left text-[13px]">
                                     <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                                         <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th></tr>
@@ -372,8 +440,8 @@ export function AperturaReclamaciones() {
                     </div>
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
-                    <div className="sticky bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
-                        <p className="mr-auto text-xs text-[#71717a]">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
+                    <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
+                        <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
                         <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>

@@ -118,3 +118,26 @@ textarea::placeholder,
   table.tabla-movil td[data-m=oculto],
   table.tabla-movil td:empty { display: none; }
 }
+
+/* Entrada de las notificaciones (components/Toast.tsx) */
+@keyframes toast-abajo { from { opacity: 0; translate: 0 8px; } }
+@keyframes toast-arriba { from { opacity: 0; translate: 0 -8px; } }
+
+/* Si hay barra de acciones fija (Guardar/Cancelar), la notificación se coloca encima */
+body:has(.barra-acciones) .toast { bottom: calc(9rem + env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) {
+  body:has(.barra-acciones) .toast { bottom: 5.5rem; }
+}
+
+/* Mismo aspecto para todos los campos:
+   - etiquetas de SelectField (son <span>) a la escala de las de los demás campos
+   - buscadores con desplegable (combobox) con el mismo fondo que los inputs */
+@media (min-width: 640px) {
+  span.text-foreground.text-sm.font-medium { font-size: 12.5px; }
+}
+[data-slot=combobox-input] { background-color: var(--background); }
+
+/* Barras de Guardar/Cancelar en móvil: botones a la derecha (el texto de ayuda se oculta) */
+@media (max-width: 639px) {
+  .barra-acciones { justify-content: flex-end; }
+}

@@ -1,13 +1,15 @@
 import { useEffect } from 'react'
 
 /**
- * Notificación flotante abajo a la derecha. Se cierra sola a los 15 s
- * o con la ✕. Mantiene los colores de estado (verde = ok, rojo = error).
+ * Notificación flotante. Mantiene los colores de estado (verde = ok, rojo = error).
+ * Sale abajo a la derecha (en móvil, encima de la barra inferior). Si la página tiene
+ * una barra de acciones fija (Guardar/Cancelar), se coloca justo encima de ella.
+ * Error: se cierra a los 15 s o con la ✕. Ok: se cierra sola a los 4 s.
  */
 export default function Toast({ mensaje, tipo = 'ok', onClose }: { mensaje: string; tipo?: 'ok' | 'error'; onClose: () => void }) {
     useEffect(() => {
         if (!mensaje) return
-        const t = setTimeout(onClose, 15000)
+        const t = setTimeout(onClose, tipo === 'error' ? 15000 : 4000)
         return () => clearTimeout(t)
     }, [mensaje]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -16,7 +18,8 @@ export default function Toast({ mensaje, tipo = 'ok', onClose }: { mensaje: stri
     return (
         <div
             role={ok ? 'status' : 'alert'}
-            className={'fixed right-5 bottom-20 z-50 flex max-w-sm items-start gap-3 rounded-md border px-4 py-3 text-[13px] shadow-lg print:hidden '
+            className={'fixed z-50 flex items-start gap-3 rounded-md border px-4 py-3 text-[13px] shadow-lg print:hidden '
+                + 'toast inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] animate-[toast-abajo_.2s_ease-out] sm:inset-x-auto sm:right-5 sm:max-w-sm lg:bottom-5 '
                 + (ok ? 'border-[#cfe9d8] bg-[#e8f5ec] text-[#166534]' : 'border-[#f5c9c6] bg-[#fde9e8] text-[#b4231a]')}
         >
             {ok

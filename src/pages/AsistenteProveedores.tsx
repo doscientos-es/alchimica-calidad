@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { AutocompleteCombobox, ConfirmDialog, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
+import { Segmentado } from '../components/Segmentado'
+import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = { id: string; numero_entrada: string; fecha_recepcion: string | null; proveedor: string; materia_prima: string | null; puntuacion_total: number; dictamen: string | null }
 type Ficha = {
@@ -28,7 +30,7 @@ const fichaVacia = (numero = ''): Ficha => ({
 })
 
 export function AsistenteProveedores() {
-    const { perfil } = useOutletContext<ContextoApp>()
+    const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
     const [filas, setFilas] = useState<Fila[] | null>(null)
     const [busqueda, setBusqueda] = useState('')
@@ -88,11 +90,42 @@ export function AsistenteProveedores() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Proveedores y lotes ya registrados, para elegirlos en un desplegable
+    const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
+    useEffect(() => {
+        supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
+            .then(({ data }) => setRecepciones(data ?? []))
+        // Todos los lotes de Control de Calidad, con su producto
+        supabase?.from('lotes').select('numero, productos(nombre)').order('created_at', { ascending: false })
+            .then(({ data }) => setLotesCalidad((data ?? []).map(l => ({ numero: l.numero as string, producto: (l.productos as unknown as { nombre: string } | null)?.nombre ?? null }))))
+    }, [ficha?.id])
+    const [lotesCalidad, setLotesCalidad] = useState<{ numero: string; producto: string | null }[]>([])
+    const proveedores = [...new Set(recepciones.map(r => r.proveedor.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map(c => ({ id: c }))
+    // Lotes de Control de Calidad + lotes ya registrados de este proveedor (sin repetir)
+    const lotesProveedor = ficha ? [...new Map([
+        ...lotesCalidad.map(l => [l.numero, { id: l.numero, materia: l.producto }] as const),
+        ...recepciones
+            .filter(r => r.lote_proveedor && r.proveedor.trim().toLowerCase() === ficha.proveedor.trim().toLowerCase())
+            .map(r => [r.lote_proveedor!, { id: r.lote_proveedor!, materia: r.materia_prima }] as const),
+    ]).values()] : []
+    // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
+    const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
+        const q = texto.trim().toLowerCase()
+        return !q || lista.some(o => o.id.toLowerCase() === q) ? lista : lista.filter(o => o.id.toLowerCase().includes(q))
+    }
+
     const campo = (k: keyof Ficha) => (v: string) => {
         setFicha(f => f && { ...f, [k]: v })
         if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
     }
     const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
+
+    // Identificador de la ficha en la barra superior
+    const idFicha = ficha ? (ficha.id ? ficha.numero_entrada : 'Nueva') : null
+    useEffect(() => {
+        setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
+        return () => setFichaAbierta(null)
+    }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const guardar = async () => {
         if (!supabase || !ficha) return
@@ -144,14 +177,20 @@ export function AsistenteProveedores() {
             {!ficha || (ficha.id !== null && ficha.id !== idUrl) ? (
                 <>
                     {/* ---------- LISTADO ---------- */}
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <h1 className="text-lg font-semibold tracking-tight">Recepción de proveedores</h1>
+                    <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
+                        <h1 className="sr-only">Recepción de proveedores</h1>
                         <button type="button" onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva recepción
                         </button>
                     </div>
-                    <section className={'mt-6 ' + tarjeta}>
+                    <EnCabeceraSolo>
+                        <button type="button" onClick={nueva} className={btnPrimario}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                            Nueva recepción
+                        </button>
+                    </EnCabeceraSolo>
+                    <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de recepciones</h2>
                             <SearchField aria-label="Buscar recepción" placeholder="Buscar entrada, proveedor, material…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
@@ -202,20 +241,19 @@ export function AsistenteProveedores() {
                     {/* ---------- FICHA ---------- */}
                     <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
                         <div>
-                            <nav aria-label="Ruta" className="flex items-center gap-1.5 text-xs text-[#71717a]">
-                                <Link to="/proveedores" onClick={volver} className="hover:text-[#111111]">Recepciones</Link>
-                                <span aria-hidden="true">/</span>
-                                <span className="text-[#111111]">{ficha.id ? ficha.numero_entrada : 'Nueva'}</span>
-                            </nav>
-                            <div className="mt-1 flex flex-wrap items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-3">
                                 <h1 className="text-lg font-semibold tracking-tight">{ficha.id ? ficha.proveedor || ficha.numero_entrada : 'Nueva recepción'}</h1>
                                 <span className={claseEstado(ficha.dictamen || null)}>{ficha.dictamen || 'Sin dictamen'}</span>
                             </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 lg:hidden">
                             {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </div>
+                        <EnCabeceraSolo>
+                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
+                        </EnCabeceraSolo>
                     </div>
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Recepción y evaluación de proveedor {ficha.numero_entrada}</h1>
                     
@@ -227,9 +265,19 @@ export function AsistenteProveedores() {
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                                 <TextField label="Nº Registro entrada" placeholder="ENT-2026-001" required errorMessage={errores.numero_entrada} value={ficha.numero_entrada} onChange={campo('numero_entrada')} />
                                 <TextField label="Fecha de recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
-                                <TextField label="Proveedor / Fabricante origen" placeholder="Ej.: Química del Vallès, S.A." required errorMessage={errores.proveedor} value={ficha.proveedor} onChange={campo('proveedor')} />
+                                <AutocompleteCombobox label={<><span>Proveedor / Fabricante origen</span><span aria-hidden="true" className="text-destructive ml-0.5">*</span><span className="sr-only"> (obligatorio)</span></>} placeholder="Buscar proveedor…" isRequired allowsCustomValue menuTrigger="focus" filterMode="external"
+                                    errorMessage={errores.proveedor} isInvalid={!!errores.proveedor} emptyState="Ningún proveedor coincide. Puedes escribir uno nuevo."
+                                    items={filtrar(proveedores, ficha.proveedor)} getItemKey={c => c.id} getItemLabel={c => c.id}
+                                    inputValue={ficha.proveedor} onInputChange={v => { if (v !== ficha.proveedor) campo('proveedor')(v) }}
+                                    value={proveedores.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={k => k !== null && campo('proveedor')(String(k))} />
+                                <AutocompleteCombobox label="Nº Lote del proveedor" placeholder={lotesProveedor.length ? 'Buscar o escribir lote…' : 'Ej.: 2611-A'} allowsCustomValue menuTrigger="focus" filterMode="external"
+                                    emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
+                                    items={filtrar(lotesProveedor, ficha.lote_proveedor)} getItemKey={l => l.id} getItemLabel={l => l.id}
+                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{l.materia && <span className="text-xs text-[#71717a]">{l.materia}</span>}</span>}
+                                    inputValue={ficha.lote_proveedor} onInputChange={campo('lote_proveedor')}
+                                    value={lotesProveedor.some(l => l.id === ficha.lote_proveedor) ? ficha.lote_proveedor : null}
+                                    onChange={(k, l) => { if (k === null) return; campo('lote_proveedor')(String(k)); if (!ficha.materia_prima && l?.materia) campo('materia_prima')(l.materia) }} />
                                 <TextField label="Materia prima / Producto" placeholder="Ej: Isocianato / Envases" value={ficha.materia_prima} onChange={campo('materia_prima')} />
-                                <TextField label="Nº Lote del proveedor" placeholder="Ej.: 2611-A" value={ficha.lote_proveedor} onChange={campo('lote_proveedor')} />
                                 <TextField label="Nº Albarán / Factura / Pedido" placeholder="Ej.: ALB-48213" value={ficha.albaran} onChange={campo('albaran')} />
                                 <TextField label="Cantidad recibida (Kg/L/Uds)" placeholder="Ej.: 1.000 kg" value={ficha.cantidad} onChange={campo('cantidad')} />
                             </div>
@@ -242,7 +290,32 @@ export function AsistenteProveedores() {
                                 <h2 className="text-[13px] font-semibold">Criterios de evaluación directa</h2>
                                 <span className="text-sm text-[#71717a]">Puntuación de 0 a 10</span>
                             </div>
-                            <div className="overflow-x-auto">
+                            {/* Móvil: un bloque por criterio con botones − / + */}
+                            <ul className="divide-y divide-[#f4f4f5] sm:hidden">
+                                {CRITERIOS.map(c => {
+                                    const v = ficha[c.clave]
+                                    const poner = (n: number) => setFicha(f => f && { ...f, [c.clave]: Math.max(0, Math.min(10, n)) })
+                                    return (
+                                        <li key={c.clave} className="px-4 py-4">
+                                            <p className="text-[14px] font-semibold"><span className="mr-1.5 text-[#a1a1aa]">{c.codigo}</span>{c.nombre}</p>
+                                            <p className="mt-1 text-xs leading-relaxed text-[#71717a]">{c.definicion}</p>
+                                            <div className="mt-3 flex items-center gap-3">
+                                                <button type="button" aria-label={`Restar a ${c.nombre}`} disabled={v <= 0} onClick={() => poner(v - 1)} className="flex size-9 cursor-pointer items-center justify-center rounded-md border border-[#e4e4e7] bg-white text-[#111111] active:bg-[#f4f4f5] disabled:opacity-30">
+                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 12h14" /></svg>
+                                                </button>
+                                                <div className="flex-1">
+                                                    <div className="flex h-1.5 overflow-hidden rounded-full bg-[#f4f4f5]"><div className="h-full rounded-full bg-[#111111] transition-all" style={{ width: `${v * 10}%` }} /></div>
+                                                </div>
+                                                <span className="w-12 text-right text-base font-semibold tabular-nums">{v}<span className="text-xs font-medium text-[#a1a1aa]"> /10</span></span>
+                                                <button type="button" aria-label={`Sumar a ${c.nombre}`} disabled={v >= 10} onClick={() => poner(v + 1)} className="flex size-9 cursor-pointer items-center justify-center rounded-md border border-[#e4e4e7] bg-white text-[#111111] active:bg-[#f4f4f5] disabled:opacity-30">
+                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                                                </button>
+                                            </div>
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                            <div className="overflow-x-auto max-sm:hidden">
                                 <table className="w-full min-w-[720px] text-left text-[13px]">
                                     <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                                         <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="w-[32%] px-5 py-2.5">Parámetro de calidad concertada</th><th className="px-5 py-2.5">Definición del criterio de control</th><th className="w-[15%] px-5 py-2.5">Puntuación</th></tr>
@@ -262,9 +335,12 @@ export function AsistenteProveedores() {
                                     </tbody>
                                 </table>
                             </div>
-                            <div className="flex flex-wrap items-center gap-4 border-t border-[#e4e4e7] bg-[#fafafa] px-5 py-3">
-                                <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase">Valoración total del suministro</span>
-                                <div className="ml-auto h-2 w-40 overflow-hidden rounded-full bg-[#e4e4e7]">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#e4e4e7] bg-[#fafafa] px-4 py-3 sm:px-5">
+                                <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase max-sm:flex-1">Valoración total<span className="max-sm:hidden"> del suministro</span></span>
+                                <div className="order-last h-2 w-full overflow-hidden rounded-full bg-[#e4e4e7] sm:hidden">
+                                    <div className={'h-full rounded-full transition-all ' + (total >= 32 ? 'bg-[#2f9e5b]' : total >= 24 ? 'bg-[#e0a33a]' : 'bg-[#e1251b]')} style={{ width: `${(total / 40) * 100}%` }}></div>
+                                </div>
+                                <div className="ml-auto hidden h-2 w-40 sm:block overflow-hidden rounded-full bg-[#e4e4e7]">
                                     <div className="h-full rounded-full bg-[#e1251b] transition-all" style={{ width: `${(total / 40) * 100}%` }}></div>
                                 </div>
                                 <span className="text-base font-semibold tabular-nums">{total} <span className="text-sm font-medium text-[#71717a]">/ 40</span></span>
@@ -277,7 +353,8 @@ export function AsistenteProveedores() {
                             <div className="space-y-6 p-5">
                                 <fieldset>
                                     <legend className="mb-2 text-[12.5px] font-medium">Dictamen final de recepción <span className="text-[#e1251b]">*</span></legend>
-                                    <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="sm:hidden"><Segmentado opciones={[{ id: 'Aceptado', label: 'Aceptado' }, { id: 'Rechazado', label: 'Rechazado' }]} valor={ficha.dictamen} onChange={campo('dictamen')} descripcion={ficha.dictamen === 'Aceptado' ? 'Pasa a stock de producción.' : ficha.dictamen === 'Rechazado' ? 'Se retiene en cuarentena.' : undefined} /></div>
+                                    <div className="hidden gap-4 sm:grid sm:grid-cols-2">
                                         <label className="flex cursor-pointer items-center gap-3 rounded-md border border-[#e4e4e7] px-3 py-2 text-[13px] font-medium has-checked:border-[#111111] has-checked:bg-[#f4f4f5]">
                                             <input type="radio" name="dictamen" className="size-4 accent-[#111111]" checked={ficha.dictamen === 'Aceptado'} onChange={() => campo('dictamen')('Aceptado')} /> Aceptado (pasa a stock de producción)
                                         </label>
@@ -294,8 +371,8 @@ export function AsistenteProveedores() {
                     </div>
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
-                    <div className="sticky bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
-                        <p className="mr-auto text-xs text-[#71717a]">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
+                    <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
+                        <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
                         <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>

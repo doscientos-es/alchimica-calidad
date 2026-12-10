@@ -37,15 +37,9 @@ export function Panel() {
         .slice(0, 10)
 
     return (
-        <div className="flex flex-col gap-4 sm:gap-6 lg:min-h-[calc(100vh-8.6rem)]">
-            {/* Título y accesos rápidos */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="text-lg font-semibold tracking-tight">Panel de control</h1>
-                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-                    <Link to="/reclamaciones" className="text-center rounded-md border border-[#e4e4e7] bg-white px-3 py-2.5 sm:py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Nueva reclamación</Link>
-                    <Link to="/no-conformidad" className="text-center rounded-md border border-[#e4e4e7] bg-white px-3 py-2.5 sm:py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Nueva no conformidad</Link>
-                </div>
-            </div>
+        <div className="flex flex-col gap-4 sm:gap-6 lg:min-h-[calc(100dvh-7.5rem)]">
+            <h1 className="sr-only">Panel de control</h1>
+
 
             {/* Indicadores */}
             <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">

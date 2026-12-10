@@ -4,6 +4,7 @@ import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
+import { Segmentado } from '../components/Segmentado'
 
 type Test = { id: string; name: string; unit: string; min: string; max: string; method: string }
 type Product = { id: string; name: string; code: string; family: string; version: string; tests: Test[] }
@@ -22,7 +23,7 @@ type Batch = {
     notes: string
 }
 type Db = { products: Product[]; batches: Batch[] }
-type Tab = 'inicio' | 'productos' | 'lotes' | 'informes'
+type Tab = 'inicio' | 'productos' | 'lotes'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
 
 const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
@@ -63,12 +64,18 @@ async function leerDb(): Promise<{ db: Db; error: string }> {
 export function ControlCalidad() {
     const { perfil } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
+
+    // Correo del usuario: responsable por defecto de la liberación
+    const [miEmail, setMiEmail] = useState('')
+    useEffect(() => {
+        supabase?.auth.getUser().then(({ data }) => setMiEmail(data.user?.email ?? ''))
+    }, [])
     const [params, setParams] = useSearchParams()
     const [db, setDb] = useState<Db | null>(null)
     // La pestaña y la ficha abierta viven en la URL (?tab=lotes&lote=…), así
     // sobreviven a recargar la página y la cabecera puede mostrarlas.
     const tabUrl = params.get('tab')
-    const tab: Tab = tabUrl === 'productos' || tabUrl === 'lotes' || tabUrl === 'informes' ? tabUrl : 'inicio'
+    const tab: Tab = tabUrl === 'productos' || tabUrl === 'lotes' ? tabUrl : 'inicio'
     const setTab = (t: Tab) => setParams(t === 'inicio' ? {} : { tab: t })
     const [editProduct, setEditProduct] = useState<string | null>(null)
     const [productDraft, setProductDraft] = useState<Product | null>(null)
@@ -150,8 +157,8 @@ export function ControlCalidad() {
         for (const raw of productDraft.tests) {
             const t: Test = { id: raw.id, name: raw.name.trim(), unit: raw.unit.trim(), min: raw.min.trim(), max: raw.max.trim(), method: raw.method.trim() }
             if (!t.name) continue
-            if (t.min === '' && t.max === '') { setError('El ensayo «' + t.name + '» necesita al menos un límite.'); return null }
-            if (t.min !== '' && t.max !== '' && Number(t.min) > Number(t.max)) { setError('Límites incorrectos en «' + t.name + '».'); return null }
+            if (t.min === '' && t.max === '') { setError('En «' + t.name + '» indica al menos un valor mínimo o máximo de aceptación.'); return null }
+            if (t.min !== '' && t.max !== '' && Number(t.min) > Number(t.max)) { setError('En «' + t.name + '» el mínimo (' + t.min + ') es mayor que el máximo (' + t.max + '). El mínimo debe ser menor o igual que el máximo.'); return null }
             tests.push(t)
         }
         return tests
@@ -245,6 +252,10 @@ export function ControlCalidad() {
     const closeBatch = () => { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'lotes' }) }
 
     const setBatchField = (k: keyof Batch) => (v: string) => setBatchDraft(b => b && { ...b, [k]: v })
+    // Al elegir una decisión se rellena responsable (tu correo) y fecha (hoy), editables
+    const cambiarDecision = (d: string) => setBatchDraft(b => b && (d === 'Pendiente'
+        ? { ...b, decision: d, reviewer: '', reviewDate: '' }
+        : { ...b, decision: d, reviewer: b.reviewer || miEmail, reviewDate: b.reviewDate || hoy() }))
 
     const guardarLote = async () => {
         if (!supabase || !batchDraft || !db) return
@@ -268,6 +279,9 @@ export function ControlCalidad() {
         const fila = {
             producto_id: batchDraft.productId, numero: number, fecha_fabricacion: vacioANull(batchDraft.date), fabricante: vacioANull(batchDraft.manufacturer),
             tecnico: vacioANull(batchDraft.operator), decision: batchDraft.decision, observaciones: vacioANull(batchDraft.notes),
+            // Si se deja vacío, se pone tu correo y la fecha de hoy
+            responsable: batchDraft.decision === 'Pendiente' ? null : (batchDraft.reviewer.trim() || miEmail || null),
+            fecha_revision: batchDraft.decision === 'Pendiente' ? null : (batchDraft.reviewDate || hoy()),
         }
         const res = batchDraft.id
             ? await supabase.from('lotes').update(fila).eq('id', batchDraft.id).select('id').single()
@@ -352,7 +366,6 @@ export function ControlCalidad() {
     })
     const batchProduct = batchDraft ? product(batchDraft.productId) : undefined
     const savedBatch = db?.batches.find(x => x.id === batchDraft?.id)
-    const decisionCambia = batchDraft && batchDraft.decision !== (savedBatch?.decision ?? 'Pendiente')
     const btnPrimario = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50 print:hidden'
     const btnSecundario = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111] print:hidden'
     const btnMini = 'inline-flex cursor-pointer items-center rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] transition hover:border-[#111111]'
@@ -361,33 +374,27 @@ export function ControlCalidad() {
     const tabla = 'w-full border-collapse text-left text-[13px] [&_:is(th,td)]:border-b [&_:is(th,td)]:border-[#f4f4f5] [&_:is(th,td)]:px-4 [&_:is(th,td)]:py-3 [&_:is(th,td)]:align-middle [&_th]:bg-[#fafafa] [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-[#71717a] [&_th]:uppercase'
     const fichaProducto = tab === 'productos' && !!editProduct && !!productDraft
     const fichaLote = tab === 'lotes' && !!editBatch && !!batchDraft
-    const pestaña = (t: Tab) => 'cursor-pointer border-b-2 px-3 pb-2.5 text-[13px] font-medium transition ' + (tab === t ? 'border-[#e1251b] text-[#e1251b]' : 'border-transparent text-[#71717a] hover:text-[#111111]')
+    const pestaña = (t: Tab) => 'cursor-pointer rounded-md px-2 py-2 text-[13px] font-medium transition max-sm:whitespace-nowrap sm:rounded-none sm:border-b-2 sm:px-3 sm:pt-0 sm:pb-2.5 ' + (tab === t ? 'bg-white text-[#111111] shadow-sm sm:border-[#e1251b] sm:bg-transparent sm:text-[#e1251b] sm:shadow-none' : 'text-[#71717a] sm:border-transparent hover:text-[#111111]')
     const mas = <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
 
     return (
         <div className="w-full">
             {fichaProducto || fichaLote ? (
                 <div className="print:hidden">
-                    <nav aria-label="Ruta" className="flex items-center gap-1.5 text-[13px] text-[#71717a]">
-                        <button type="button" className="cursor-pointer hover:text-[#e1251b] hover:underline" onClick={fichaProducto ? closeProduct : closeBatch}>{fichaProducto ? 'Productos' : 'Lotes'}</button>
-                        <span className="text-[#d4d4d8]">/</span>
-                        <span className="text-[#111111]">{fichaProducto ? (editProduct === 'new' ? 'Nuevo' : productDraft?.code || productDraft?.name) : (editBatch === 'new' ? 'Nuevo' : savedBatch?.number)}</span>
-                    </nav>
-                    <div className="mt-1 flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                         <h1 className="text-lg font-semibold tracking-tight">{fichaProducto ? (editProduct === 'new' ? 'Nuevo producto' : productDraft?.name || 'Producto') : (editBatch === 'new' ? 'Nuevo lote' : 'Lote ' + (savedBatch?.number ?? ''))}</h1>
                         {fichaLote && batchDraft && <span className={claseEstado(batchDraft.decision || 'Pendiente')}>{batchDraft.decision || 'Pendiente'}</span>}
                     </div>
                 </div>
             ) : (
-                <h1 className="text-lg font-semibold tracking-tight print:hidden">Control de Calidad</h1>
+                <h1 className="sr-only">Control de Calidad</h1>
             )}
 
-            <div className="mt-6 print:m-0">
-                <nav className={(fichaProducto || fichaLote ? 'hidden ' : '') + 'mb-8 flex flex-wrap gap-2 border-b border-[#e4e4e7] print:hidden'}>
+            <div className={(fichaProducto || fichaLote ? 'mt-6 ' : '') + 'print:m-0'}>
+                <nav className={(fichaProducto || fichaLote ? 'hidden ' : '') + 'mb-5 grid grid-cols-3 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden'}>
                     <button type="button" className={pestaña('inicio')} onClick={() => setTab('inicio')}>Resumen</button>
-                    <button type="button" className={pestaña('productos')} onClick={() => setTab('productos')}>Productos y especificaciones</button>
-                    <button type="button" className={pestaña('lotes')} onClick={() => setTab('lotes')}>Lotes y ensayos</button>
-                    <button type="button" className={pestaña('informes')} onClick={() => setTab('informes')}>Informes y datos</button>
+                    <button type="button" className={pestaña('productos')} onClick={() => setTab('productos')}><span className="sm:hidden">Productos</span><span className="hidden sm:inline">Productos y especificaciones</span></button>
+                    <button type="button" className={pestaña('lotes')} onClick={() => setTab('lotes')}><span className="sm:hidden">Lotes</span><span className="hidden sm:inline">Lotes y ensayos</span></button>
                 </nav>
 
                 {!db && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
@@ -395,13 +402,57 @@ export function ControlCalidad() {
                 {/* ---------- RESUMEN ---------- */}
                 {db && tab === 'inicio' && (
                     <section>
-                        <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
+                        <div className="grid grid-cols-2 gap-3 sm:hidden">
+                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
+                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
+                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#1111111a', color: '#111111' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" /></svg></span>
+                                    <span className="leading-tight">Productos</span>
+                                </div>
+                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{db.products.length}</strong>
+                            </div>
+                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
+                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
+                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#52525b1a', color: '#52525b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg></span>
+                                    <span className="leading-tight">Lotes registrados</span>
+                                </div>
+                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{db.batches.length}</strong>
+                            </div>
+                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
+                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
+                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#2f9e5b1a', color: '#2f9e5b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg></span>
+                                    <span className="leading-tight">Lotes conformes</span>
+                                </div>
+                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{counts['Conforme'] || 0}</strong>
+                            </div>
+                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
+                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
+                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#e1251b1a', color: '#e1251b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg></span>
+                                    <span className="leading-tight">Lotes no conformes</span>
+                                </div>
+                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{counts['No conforme'] || 0}</strong>
+                            </div>
+                        </div>
+                        <div className="mt-4 rounded-lg border border-[#e4e4e7] bg-white p-4 sm:hidden">
+                            <h2 className="text-[13px] font-semibold">Flujo de trabajo</h2>
+                            <ol className="mt-4 space-y-3">
+                                {["Crear el producto y sus especificaciones","Registrar el lote","Introducir los ensayos","Revisar y decidir la liberación","Imprimir o exportar el informe"].map((p, i) => (
+                                    <li key={p} className="flex items-center gap-3">
+                                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#111111] text-xs font-semibold text-white">{i + 1}</span>
+                                        <span className="text-[13px] leading-snug">{p}</span>
+                                    </li>
+                                ))}
+                            </ol>
+                            <p className="mt-5 rounded-md bg-[#fafafa] p-3 text-xs leading-relaxed text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
+                        </div>
+
+                        {/* Escritorio: diseño original */}
+                        <div className="hidden grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5 sm:grid">
                             <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Productos<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{db.products.length}</strong></div>
                             <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes registrados<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{db.batches.length}</strong></div>
                             <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes conformes<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{counts['Conforme'] || 0}</strong></div>
                             <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes no conformes<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{counts['No conforme'] || 0}</strong></div>
                         </div>
-                        <div className={'mt-6 ' + tarjeta}>
+                        <div className={'mt-6 hidden sm:block ' + tarjeta}>
                             <h2 className="mb-4 text-[13px] font-semibold">Flujo de trabajo</h2>
                             <p className="text-[13px]">1. Crear producto y sus especificaciones. &nbsp; 2. Registrar lote. &nbsp; 3. Introducir ensayos. &nbsp; 4. Revisar y decidir la liberación. &nbsp; 5. Imprimir o exportar el informe.</p>
                             <p className="mt-3 text-xs text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
@@ -412,13 +463,38 @@ export function ControlCalidad() {
                 {/* ---------- PRODUCTOS ---------- */}
                 {db && tab === 'productos' && (
                     <section>
-                        {!fichaProducto && <div className={tarjeta}>
+                        {/* Móvil: lista de productos */}
+                        {!fichaProducto && (
+                            <div className="sm:hidden">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[13px] text-[#71717a]">{db.products.length} {db.products.length === 1 ? 'producto' : 'productos'}</p>
+                                    <button type="button" onClick={() => openProduct(null)} className="flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#111111] px-4 text-[13px] font-semibold text-white">{mas}Nuevo producto</button>
+                                </div>
+                                {db.products.length ? (
+                                    <ul className="mt-4 divide-y divide-[#f4f4f5] overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
+                                        {db.products.map(p => (
+                                            <li key={p.id}>
+                                                <button type="button" onClick={() => openProduct(p.id)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left active:bg-[#fafafa]">
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate text-[15px] font-semibold">{p.name}</p>
+                                                        <p className="mt-0.5 truncate text-xs text-[#71717a]">{[p.code, p.family, p.tests.length + ' parámetros', p.version && 'v. ' + p.version].filter(Boolean).join(' · ')}</p>
+                                                    </div>
+                                                    <svg className="size-4 shrink-0 text-[#d4d4d8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : <p className="mt-10 text-center text-[13px] text-[#71717a]">Sin productos. Crea el primero con «Nuevo producto».</p>}
+                            </div>
+                        )}
+
+                        {!fichaProducto && <div className={'max-sm:hidden ' + tarjeta}>
                             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                                 <h2 className="text-[13px] font-semibold">Catálogo de productos</h2>
                                 <button type="button" className={btnPrimario} onClick={() => openProduct(null)}>{mas}Nuevo producto</button>
                             </div>
                             <div className="overflow-x-auto">
-                                <table className={'tabla-movil ' + tabla}>
+                                <table className={tabla}>
                                     <thead>
                                         <tr><th>Producto</th><th>Familia</th><th>Parámetros</th><th>Versión especificación</th><th>Acciones</th></tr>
                                     </thead>
@@ -459,7 +535,30 @@ export function ControlCalidad() {
                                 </div>
                                 <h3 className="mt-7 mb-2 text-[13px] font-semibold">Parámetros y límites de aceptación</h3>
                                 <p className="mb-4 text-xs text-[#71717a]">Deja mínimo o máximo vacío cuando no corresponda. Cada parámetro debe tener al menos un límite para evaluarse.</p>
-                                <div className="overflow-x-auto">
+                                {/* Móvil: un bloque por parámetro */}
+                                <div className="space-y-3 sm:hidden">
+                                    {productDraft.tests.length ? productDraft.tests.map((t, i) => (
+                                        <div key={t.id || 'nuevo-' + i} className="rounded-lg border border-[#e4e4e7] bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                                            <div className="mb-2 flex items-center justify-between">
+                                                <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase">Parámetro {i + 1}</span>
+                                                <button type="button" aria-label={`Quitar ensayo ${i + 1}`} className="-mr-1 flex size-8 cursor-pointer items-center justify-center rounded-md text-[#71717a] active:bg-[#fde9e8] active:text-[#e1251b]"
+                                                    onClick={() => setProductDraft({ ...productDraft, tests: productDraft.tests.filter((_, j) => j !== i) })}>
+                                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /></svg>
+                                                </button>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="col-span-2"><label className="block"><span className="mb-1 block text-xs text-[#71717a]">Ensayo</span><Input placeholder="Ej.: Viscosidad" value={t.name} onChange={e => setTest(i, 'name', e.target.value)} /></label></div>
+                                                <label className="block"><span className="mb-1 block text-xs text-[#71717a]">Mínimo</span><Input placeholder="Sin mínimo" type="number" inputMode="decimal" step="any" value={t.min} onChange={e => setTest(i, 'min', e.target.value)} /></label>
+                                                <label className="block"><span className="mb-1 block text-xs text-[#71717a]">Máximo</span><Input placeholder="Sin máximo" type="number" inputMode="decimal" step="any" value={t.max} onChange={e => setTest(i, 'max', e.target.value)} /></label>
+                                                <label className="block"><span className="mb-1 block text-xs text-[#71717a]">Unidad</span><Input placeholder="Ej.: mPa·s" value={t.unit} onChange={e => setTest(i, 'unit', e.target.value)} /></label>
+                                                <label className="block"><span className="mb-1 block text-xs text-[#71717a]">Método</span><Input placeholder="Ej.: ISO 2555" value={t.method} onChange={e => setTest(i, 'method', e.target.value)} /></label>
+                                            </div>
+                                        </div>
+                                    )) : (
+                                        <p className="rounded-lg border border-dashed border-[#d4d4d8] px-4 py-6 text-center text-[13px] text-[#71717a]">Sin parámetros todavía.</p>
+                                    )}
+                                </div>
+                                <div className="overflow-x-auto max-sm:hidden">
                                     <table className={tabla + ' min-w-[720px]'}>
                                         <thead>
                                             <tr><th>Ensayo</th><th>Unidad</th><th>Mín.</th><th>Máx.</th><th>Método</th><th></th></tr>
@@ -485,11 +584,18 @@ export function ControlCalidad() {
                                         </tbody>
                                     </table>
                                 </div>
-                                <button type="button" className={btnSecundario + ' mt-4'} onClick={() => setProductDraft({ ...productDraft, tests: [...productDraft.tests, { id: '', name: '', unit: '', min: '', max: '', method: '' }] })}>{mas}Añadir parámetro</button>
-                                <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-6 flex flex-wrap items-center gap-3 rounded-b-md border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
-                                    <p className="mr-auto text-xs text-[#71717a]">Solo es obligatorio el nombre del producto.</p>
+                                <button type="button" className={btnSecundario + ' mt-4 max-sm:w-full max-sm:border-dashed max-sm:py-2.5'} onClick={() => setProductDraft({ ...productDraft, tests: [...productDraft.tests, { id: '', name: '', unit: '', min: '', max: '', method: '' }] })}>{mas}Añadir parámetro</button>
+                                <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 -mx-5 -mb-5 mt-6 flex flex-wrap items-center gap-3 rounded-b-md border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
+                                    <p className="mr-auto max-sm:hidden text-xs text-[#71717a]">Solo es obligatorio el nombre del producto.</p>
+                                    {esAdmin && editProduct && editProduct !== 'new' && (
+                                        <button type="button" className={btnMiniPeligro + ' mr-auto sm:hidden'} onClick={() => {
+                                            const id = editProduct, nombre = productDraft.name || 'este producto'
+                                            if (db.batches.some(b => b.productId === id)) setError('No se puede eliminar «' + nombre + '»: tiene lotes asociados.')
+                                            else setBorrado({ tipo: 'producto', id, nombre })
+                                        }}>Eliminar</button>
+                                    )}
                                     <button type="button" className={btnSecundario} onClick={closeProduct}>Cancelar</button>
-                                    <button type="button" className={btnPrimario} disabled={guardando} onClick={intentarGuardarProducto}>{guardando ? 'Guardando…' : 'Guardar producto'}</button>
+                                    <button type="button" className={btnPrimario} disabled={guardando} onClick={intentarGuardarProducto}>{guardando ? 'Guardando…' : <>Guardar<span className="max-sm:hidden"> producto</span></>}</button>
                                 </div>
                             </div>
                         )}
@@ -499,14 +605,64 @@ export function ControlCalidad() {
                 {/* ---------- LOTES ---------- */}
                 {db && tab === 'lotes' && (
                     <section>
-                        {!fichaLote && <div className={tarjeta}>
+                        {/* Móvil: lista de lotes */}
+                        {!fichaLote && (
+                            <div className="sm:hidden">
+                                <div className="flex items-center gap-2">
+                                    <SearchField aria-label="Buscar lote" placeholder="Buscar lote o producto…" value={search} onChange={setSearch} className="min-w-0 flex-1" />
+                                    <button type="button" onClick={exportCSV} disabled={!db.batches.length} aria-label="Exportar ensayos para Excel (CSV)" className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#e4e4e7] bg-white text-[#111111] disabled:opacity-40">
+                                        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                                    </button>
+                                    <button type="button" onClick={() => openBatch(null)} aria-label="Nuevo lote" className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#111111] text-white">
+                                        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                                    </button>
+                                </div>
+                                {(() => {
+                                    const lista = db.batches.slice().reverse().filter(b => (b.number + (product(b.productId)?.name || '') + b.date + batchStatus(b) + b.decision).toLowerCase().includes(search.toLowerCase()))
+                                    if (!lista.length) return <p className="mt-10 text-center text-[13px] text-[#71717a]">{db.batches.length ? 'Ningún lote coincide con la búsqueda.' : 'Sin lotes registrados.'}</p>
+                                    return (
+                                        <ul className="mt-4 divide-y divide-[#f4f4f5] overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
+                                            {lista.map(b => {
+                                                const status = batchStatus(b)
+                                                const punto = status === 'Conforme' ? 'bg-[#2f9e5b]' : status === 'No conforme' ? 'bg-[#e1251b]' : 'bg-[#e0a33a]'
+                                                return (
+                                                    <li key={b.id}>
+                                                        <button type="button" onClick={() => openBatch(b.id)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left active:bg-[#fafafa]">
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <p className="truncate text-[15px] font-semibold">{b.number}</p>
+                                                                    <span className={pillClass(b.decision)}>{b.decision}</span>
+                                                                </div>
+                                                                <p className="mt-0.5 truncate text-[13px] text-[#52525b]">{product(b.productId)?.name || 'Producto eliminado'}</p>
+                                                                <p className="mt-1 flex items-center gap-1.5 text-xs text-[#71717a]">
+                                                                    <span className="tabular-nums">{fechaCorta(b.date)}</span>
+                                                                    <span className="text-[#d4d4d8]">·</span>
+                                                                    <span className={'size-1.5 rounded-full ' + punto} />
+                                                                    <span className="truncate">{status}</span>
+                                                                </p>
+                                                            </div>
+                                                            <svg className="size-4 shrink-0 text-[#d4d4d8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                                                        </button>
+                                                    </li>
+                                                )
+                                            })}
+                                        </ul>
+                                    )
+                                })()}
+                            </div>
+                        )}
+
+                        {!fichaLote && <div className={'max-sm:hidden ' + tarjeta}>
                             <div className="mb-6 flex flex-wrap items-center gap-3">
                                 <h2 className="mr-auto text-[13px] font-semibold">Registro de lotes</h2>
                                 <SearchField aria-label="Buscar lote" placeholder="Buscar lote o producto…" value={search} onChange={setSearch} className="w-full sm:w-72" />
                                 <button type="button" className={btnPrimario} onClick={() => openBatch(null)}>{mas}Nuevo lote</button>
+                                <button type="button" onClick={exportCSV} disabled={!db.batches.length} title="Exportar ensayos para Excel (CSV)" aria-label="Exportar ensayos para Excel (CSV)" className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#e4e4e7] bg-white text-[#111111] transition hover:border-[#111111] disabled:cursor-not-allowed disabled:opacity-40">
+                                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                                </button>
                             </div>
                             <div className="overflow-x-auto">
-                                <table className={'tabla-movil ' + tabla + ' min-w-[720px]'}>
+                                <table className={tabla + ' min-w-[720px]'}>
                                     <thead>
                                         <tr><th>Lote</th><th>Producto</th><th>Fabricación</th><th>Resultado ensayos</th><th>Liberación</th><th></th></tr>
                                     </thead>
@@ -547,7 +703,41 @@ export function ControlCalidad() {
                                 </div>
 
                                 <h3 className="mt-7 mb-4 text-[13px] font-semibold">Resultados de ensayos</h3>
-                                <div className="overflow-x-auto">
+                                {/* Móvil: un bloque por parámetro */}
+                                <div className="space-y-3 sm:hidden">
+                                    {(batchProduct?.tests ?? []).length ? batchProduct!.tests.map(t => {
+                                        const v = batchDraft.results[t.id] ?? ''
+                                        const c = batchDraft.rechecks[t.id] ?? ''
+                                        const status = testState(t, v)
+                                        const recheckStatus = testState(t, c)
+                                        const rango = t.min !== '' && t.max !== '' ? `${t.min} – ${t.max}` : t.min !== '' ? `≥ ${t.min}` : `≤ ${t.max}`
+                                        return (
+                                            <div key={t.id} className="rounded-lg border border-[#e4e4e7] bg-white p-3">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <p className="text-[14px] font-semibold">{t.name}</p>
+                                                        <p className="mt-0.5 text-xs text-[#71717a]">Rango <span className="font-medium text-[#111111] tabular-nums">{rango}</span>{t.unit && ' ' + t.unit}{t.method && ' · ' + t.method}</p>
+                                                    </div>
+                                                    <span className={pillClass(status)}>{status}</span>
+                                                </div>
+                                                <label className="mt-3 block">
+                                                    <span className="mb-1 block text-xs text-[#71717a]">Ensayo inicial</span>
+                                                    <Input placeholder="Valor" type="number" inputMode="decimal" step="any" value={v} onChange={e => setBatchDraft({ ...batchDraft, results: { ...batchDraft.results, [t.id]: e.target.value } })} />
+                                                </label>
+                                                {status === 'No conforme' && (
+                                                    <div className="mt-3 rounded-md bg-[#fafafa] p-2.5">
+                                                        <div className="mb-1 flex items-center justify-between">
+                                                            <span className="text-xs text-[#71717a]">Repetición</span>
+                                                            {c !== '' && <span className={pillClass(recheckStatus)}>{recheckStatus}</span>}
+                                                        </div>
+                                                        <Input placeholder="Valor de la repetición" type="number" inputMode="decimal" step="any" value={c} onChange={e => setBatchDraft({ ...batchDraft, rechecks: { ...batchDraft.rechecks, [t.id]: e.target.value } })} />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )
+                                    }) : <p className="rounded-lg border border-dashed border-[#d4d4d8] px-4 py-6 text-center text-[13px] text-[#71717a]">Este producto no tiene especificaciones. Añádelas en «Productos».</p>}
+                                </div>
+                                <div className="overflow-x-auto max-sm:hidden">
                                     <table className={tabla + ' min-w-[900px]'}>
                                         <thead>
                                             <tr><th>Parámetro</th><th>Unidad</th><th className="text-right!">Mín.</th><th className="text-right!">Máx.</th><th>Ensayo inicial</th><th>Evaluación</th><th>Repetición</th><th>Evaluación</th><th>Método</th></tr>
@@ -585,22 +775,19 @@ export function ControlCalidad() {
 
                                 <h3 className="mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
-                                    <SelectField label="Decisión" items={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d }))} getItemKey={d => d.id} getItemLabel={d => d.id}
-                                        value={batchDraft.decision} onChange={k => k !== null && setBatchField('decision')(String(k))} />
-                                    <div className="sm:col-span-2">
-                                        <p className="mb-2 text-[12.5px] font-medium">Responsable de la liberación</p>
-                                        <p className="rounded-md border border-dashed border-[#d4d4d8] px-3 py-2 text-[13px] text-[#52525b]">
-                                            {decisionCambia
-                                                ? batchDraft.decision === 'Pendiente' ? 'Al guardar, el lote vuelve a quedar pendiente.' : 'Se registrará a tu nombre con la fecha de hoy al guardar.'
-                                                : batchDraft.reviewer ? `${batchDraft.reviewer} · ${fechaCorta(batchDraft.reviewDate)}` : 'Sin decisión todavía.'}
-                                        </p>
-                                    </div>
+                                    <div className="sm:hidden"><Segmentado label="Decisión" opciones={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d, label: d }))} valor={batchDraft.decision} onChange={cambiarDecision} /></div>
+                                    <SelectField className="max-sm:hidden" label="Decisión" items={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d }))} getItemKey={d => d.id} getItemLabel={d => d.id}
+                                        value={batchDraft.decision} onChange={k => k !== null && cambiarDecision(String(k))} />
+                                    <TextField label="Responsable de la liberación" disabled={batchDraft.decision === 'Pendiente'} placeholder={batchDraft.decision === 'Pendiente' ? 'Sin decisión todavía' : miEmail}
+                                        description={batchDraft.decision === 'Pendiente' ? undefined : 'Si lo dejas vacío, se pone tu correo.'} value={batchDraft.reviewer} onChange={setBatchField('reviewer')} />
+                                    <TextField label="Fecha de liberación" type="date" disabled={batchDraft.decision === 'Pendiente'}
+                                        description={batchDraft.decision === 'Pendiente' ? undefined : 'Si la dejas vacía, se pone la de hoy.'} value={batchDraft.reviewDate} onChange={setBatchField('reviewDate')} />
                                     <TextareaField label="Observaciones / incidencias / acciones correctivas" placeholder="Justificación de la decisión, incidencias o acciones tomadas…" className="col-span-full" rows={3} value={batchDraft.notes} onChange={setBatchField('notes')} />
                                 </div>
-                                <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-6 flex flex-wrap items-center gap-3 rounded-b-md border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
+                                <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 -mx-5 -mb-5 mt-6 flex flex-wrap items-center gap-3 rounded-b-md border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                                     {editBatch !== 'new' && <button type="button" className={btnSecundario} onClick={printBatch}>Imprimir ficha</button>}
                                     {editBatch !== 'new' && esAdmin && <button type="button" className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'} onClick={() => setBorrado({ tipo: 'lote', id: batchDraft.id, nombre: batchDraft.number })}>Eliminar lote</button>}
-                                    <p className="mr-auto text-xs text-[#71717a]">Obligatorios: producto y número de lote.</p>
+                                    <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Obligatorios: producto y número de lote.</p>
                                     <button type="button" className={btnSecundario} onClick={closeBatch}>Cancelar</button>
                                     <button type="button" className={btnPrimario} disabled={guardando} onClick={guardarLote}>{guardando ? 'Guardando…' : 'Guardar lote'}</button>
                                 </div>
@@ -609,19 +796,6 @@ export function ControlCalidad() {
                     </section>
                 )}
 
-                {/* ---------- INFORMES ---------- */}
-                {db && tab === 'informes' && (
-                    <section>
-                        <div className={tarjeta}>
-                            <h2 className="mb-4 text-[13px] font-semibold">Exportación de datos</h2>
-                            <p className="text-[13px]">Los datos se guardan de forma centralizada y los ve todo el equipo autorizado. Puedes exportar todos los ensayos y comprobaciones para trabajar con ellos en Excel.</p>
-                            <div className="mt-6 flex flex-wrap gap-3">
-                                <button type="button" className={btnPrimario} onClick={exportCSV} disabled={!db.batches.length}>Exportar ensayos para Excel (CSV)</button>
-                            </div>
-                            <p className="mt-6 text-xs text-[#71717a]">Los informes individuales se imprimen desde la ficha de cada lote (puedes guardarlos como PDF).</p>
-                        </div>
-                    </section>
-                )}
             </div>
 
             {error

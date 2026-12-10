@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
+import { Segmentado } from '../components/Segmentado'
+import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = {
     id: string; numero: string; fecha_apertura: string | null; area: string | null; origen: string | null
@@ -33,7 +35,7 @@ const estadoDe = (eficaz: boolean | null, calidadFecha: string | null, numAccion
     eficaz === true && calidadFecha ? 'Cerrada' : numAcciones > 0 ? 'En seguimiento' : 'Abierta'
 
 export function InformeNoConformidad() {
-    const { perfil } = useOutletContext<ContextoApp>()
+    const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
     const [filas, setFilas] = useState<Fila[] | null>(null)
     const [reclamaciones, setReclamaciones] = useState<{ id: string; numero: string; cliente: string | null }[]>([])
@@ -105,6 +107,13 @@ export function InformeNoConformidad() {
         if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
     }
     const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
+
+    // Identificador de la ficha en la barra superior
+    const idFicha = ficha ? (ficha.id ? ficha.numero : 'Nueva') : null
+    useEffect(() => {
+        setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
+        return () => setFichaAbierta(null)
+    }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
     const accion = (i: number, k: keyof Accion, v: string) => setFicha(f => f && { ...f, acciones: f.acciones.map((a, j) => (j === i ? { ...a, [k]: v } : a)) })
 
     const guardar = async () => {
@@ -173,14 +182,20 @@ export function InformeNoConformidad() {
             {!ficha || (ficha.id !== null && ficha.id !== idUrl) ? (
                 <>
                     {/* ---------- LISTADO ---------- */}
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <h1 className="text-lg font-semibold tracking-tight">No conformidades</h1>
+                    <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
+                        <h1 className="sr-only">No conformidades</h1>
                         <button type="button" onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva no conformidad
                         </button>
                     </div>
-                    <section className={'mt-6 ' + tarjeta}>
+                    <EnCabeceraSolo>
+                        <button type="button" onClick={nueva} className={btnPrimario}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                            Nueva no conformidad
+                        </button>
+                    </EnCabeceraSolo>
+                    <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de no conformidades</h2>
                             <SearchField aria-label="Buscar no conformidad" placeholder="Buscar código, área, reclamación…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
@@ -234,20 +249,19 @@ export function InformeNoConformidad() {
                     {/* ---------- FICHA ---------- */}
                     <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
                         <div>
-                            <nav aria-label="Ruta" className="flex items-center gap-1.5 text-xs text-[#71717a]">
-                                <Link to="/no-conformidad" onClick={volver} className="hover:text-[#111111]">No conformidades</Link>
-                                <span aria-hidden="true">/</span>
-                                <span className="text-[#111111]">{ficha.id ? ficha.numero : 'Nueva'}</span>
-                            </nav>
-                            <div className="mt-1 flex flex-wrap items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-3">
                                 <h1 className="text-lg font-semibold tracking-tight">{ficha.id ? ficha.numero : 'Nueva no conformidad'}</h1>
                                 <span className={claseEstado(estadoFicha)}>{estadoFicha}</span>
                             </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 lg:hidden">
                             {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </div>
+                        <EnCabeceraSolo>
+                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
+                        </EnCabeceraSolo>
                     </div>
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Informe de no conformidad {ficha.numero} ({estadoFicha})</h1>
                     
@@ -330,7 +344,8 @@ export function InformeNoConformidad() {
                                     <TextField label="Fecha de verificación" type="date" value={ficha.fecha_verificacion} onChange={campo('fecha_verificacion')} />
                                     <fieldset className="lg:col-span-3">
                                         <legend className="mb-2 text-[12.5px] font-medium">¿La acción correctora ha sido eficaz para eliminar la causa raíz?</legend>
-                                        <div className="grid gap-4 sm:grid-cols-2">
+                                        <div className="sm:hidden"><Segmentado opciones={[{ id: 'si', label: 'Sí' }, { id: 'no', label: 'No' }]} valor={ficha.eficaz === true ? 'si' : ficha.eficaz === false ? 'no' : null} onChange={k => setFicha(f => f && { ...f, eficaz: k === 'si' })} descripcion={ficha.eficaz === true ? 'Se cierra la NC definitivamente.' : ficha.eficaz === false ? 'Requiere un nuevo plan de acciones.' : undefined} /></div>
+                                        <div className="hidden gap-4 sm:grid sm:grid-cols-2">
                                             <label className="flex cursor-pointer items-center gap-3 rounded-md border border-[#e4e4e7] px-3 py-2 text-[13px] font-medium has-checked:border-[#111111] has-checked:bg-[#f4f4f5]">
                                                 <input type="radio" name="eficacia" className="size-4 accent-[#111111]" checked={ficha.eficaz === true} onChange={() => setFicha(f => f && { ...f, eficaz: true })} /> Sí (se cierra la NC definitivamente)
                                             </label>
@@ -376,8 +391,8 @@ export function InformeNoConformidad() {
                     </div>
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
-                    <div className="sticky bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
-                        <p className="mr-auto text-xs text-[#71717a]">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
+                    <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
+                        <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
                         <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>
