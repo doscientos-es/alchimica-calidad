@@ -1,0 +1,244 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { ConfirmDialog, SearchField, SelectField, TextField } from '@doscientos/ui'
+import { auth, supabase } from '../lib/auth'
+
+type Trabajador = { id: string; email: string | null; nombre: string | null; rol: string; activo: boolean; created_at: string }
+
+export function Admin() {
+    const [yoId, setYoId] = useState<string | null>(null)
+    const [esAdmin, setEsAdmin] = useState<boolean | null>(null)
+    const [trabajadores, setTrabajadores] = useState<Trabajador[]>([])
+    const [cargando, setCargando] = useState(true)
+    const [busqueda, setBusqueda] = useState('')
+    const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null)
+
+    const [formAbierto, setFormAbierto] = useState(false)
+    const [nuevo, setNuevo] = useState({ nombre: '', email: '', password: '', rol: 'usuario' })
+    const [guardando, setGuardando] = useState(false)
+
+    const [aEliminar, setAEliminar] = useState<Trabajador | null>(null)
+    const [eliminando, setEliminando] = useState(false)
+
+    // Lee los trabajadores de Supabase (la RLS solo deja ver a todos a un admin)
+    async function cargar() {
+        if (!supabase) return
+        const { data, error } = await supabase
+            .from('profiles')
+            .select('id, email, nombre, rol, activo, created_at')
+            .order('created_at')
+        if (error) setAviso({ tipo: 'error', texto: 'No se han podido cargar los trabajadores.' })
+        else setTrabajadores(data ?? [])
+        setCargando(false)
+    }
+
+    useEffect(() => {
+        if (!auth || !supabase) return
+        const sb = supabase
+        auth.getSession().then(async s => {
+            if (!s) return
+            setYoId(s.user.id)
+            const { data } = await sb.from('profiles').select('rol').eq('id', s.user.id).maybeSingle()
+            const admin = data?.rol === 'admin'
+            setEsAdmin(admin)
+            if (!admin) { setCargando(false); return }
+            const { data: lista, error } = await sb
+                .from('profiles')
+                .select('id, email, nombre, rol, activo, created_at')
+                .order('created_at')
+            if (error) setAviso({ tipo: 'error', texto: 'No se han podido cargar los trabajadores.' })
+            else setTrabajadores(lista ?? [])
+            setCargando(false)
+        })
+    }, [])
+
+    // Llama a la Edge Function y devuelve el mensaje de error legible, si lo hay
+    async function llamarFuncion(body: Record<string, unknown>): Promise<string | null> {
+        if (!supabase) return 'Supabase no está configurado.'
+        const { error } = await supabase.functions.invoke('gestionar-trabajadores', { body })
+        if (!error) return null
+        try {
+            const res = (error as { context?: Response }).context
+            const json = res ? await res.json() : null
+            return json?.error ?? 'Ha ocurrido un error.'
+        } catch {
+            return 'Ha ocurrido un error.'
+        }
+    }
+
+    async function crear(e: FormEvent) {
+        e.preventDefault()
+        setGuardando(true)
+        setAviso(null)
+        const err = await llamarFuncion({ accion: 'crear', ...nuevo })
+        setGuardando(false)
+        if (err) { setAviso({ tipo: 'error', texto: err }); return }
+        setAviso({ tipo: 'ok', texto: `Trabajador ${nuevo.nombre || nuevo.email} creado.` })
+        setNuevo({ nombre: '', email: '', password: '', rol: 'usuario' })
+        setFormAbierto(false)
+        cargar()
+    }
+
+    async function eliminar() {
+        if (!aEliminar) return
+        setEliminando(true)
+        const err = await llamarFuncion({ accion: 'eliminar', userId: aEliminar.id })
+        setEliminando(false)
+        if (err) { setAviso({ tipo: 'error', texto: err }); setAEliminar(null); return }
+        setAviso({ tipo: 'ok', texto: `Trabajador ${aEliminar.nombre || aEliminar.email} eliminado.` })
+        setAEliminar(null)
+        cargar()
+    }
+
+    async function cambiar(t: Trabajador, cambios: Partial<Pick<Trabajador, 'rol' | 'activo'>>) {
+        if (!supabase) return
+        const { error } = await supabase.from('profiles').update(cambios).eq('id', t.id)
+        if (error) setAviso({ tipo: 'error', texto: 'No se ha podido guardar el cambio.' })
+        else setTrabajadores(lista => lista.map(x => (x.id === t.id ? { ...x, ...cambios } : x)))
+    }
+
+    const visibles = trabajadores.filter(t =>
+        ((t.nombre ?? '') + ' ' + (t.email ?? '') + ' ' + t.rol).toLowerCase().includes(busqueda.toLowerCase()),
+    )
+
+    if (esAdmin === false) {
+        return (
+            <div className="mx-auto max-w-xl rounded-md border border-[#e4e4e7] bg-white p-8 text-center">
+                <p className="text-lg font-bold">No tienes permiso</p>
+                <p className="mt-1 text-sm text-[#71717a]">Solo los administradores pueden gestionar trabajadores.</p>
+            </div>
+        )
+    }
+
+    return (
+        <div className="w-full">
+            {/* Cabecera */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="flex items-center gap-4">
+                    <div>
+                        <h1 className="text-lg font-semibold tracking-tight">Trabajadores</h1>
+                    </div>
+                </div>
+                <button type="button" onClick={() => { setFormAbierto(v => !v); setAviso(null) }} className="flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b]">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                    Nuevo trabajador
+                </button>
+            </div>
+
+            {aviso && (
+                <p className={'mt-6 rounded-md border px-3 py-2 text-[13px] font-medium ' + (aviso.tipo === 'ok' ? 'border-[#e4e4e7] bg-white text-[#111111]' : 'border-[#e1251b]/30 bg-[#fde9e8] text-[#e1251b]')}>
+                    {aviso.texto}
+                </p>
+            )}
+
+            {/* Alta de trabajador */}
+            {formAbierto && (
+                <form onSubmit={crear} className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+                    <div className="border-b border-[#e4e4e7] px-5 py-3">
+                        <h2 className="text-[13px] font-semibold">Nuevo trabajador</h2>
+                    </div>
+                    <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
+                        <TextField label="Nombre completo" placeholder="Ej.: Marta Puig Soler" value={nuevo.nombre} onChange={v => setNuevo({ ...nuevo, nombre: v })} />
+                        <TextField label="Email" type="email" required placeholder="nombre@alchibesa.com" autoComplete="off" value={nuevo.email} onChange={v => setNuevo({ ...nuevo, email: v })} />
+                        <TextField label="Contraseña inicial" type="password" required minLength={8} autoComplete="new-password" placeholder="Mínimo 8 caracteres" description="La persona podrá cambiarla después." value={nuevo.password} onChange={v => setNuevo({ ...nuevo, password: v })} />
+                        <SelectField label="Rol" items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                            value={nuevo.rol} onChange={k => k !== null && setNuevo({ ...nuevo, rol: String(k) })} />
+                    </div>
+                    <div className="flex justify-end gap-2 border-t border-[#e4e4e7] bg-[#fafafa] px-5 py-2.5">
+                        <button type="button" onClick={() => setFormAbierto(false)} className="cursor-pointer rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Cancelar</button>
+                        <button type="submit" disabled={guardando} className="cursor-pointer rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:opacity-50">{guardando ? 'Creando…' : 'Crear trabajador'}</button>
+                    </div>
+                </form>
+            )}
+
+            {/* Lista */}
+            <section className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+                <div className="flex flex-wrap items-center gap-3 border-b border-[#e4e4e7] px-5 py-3">
+                    <h2 className="text-[13px] font-semibold">Usuarios</h2>
+                    <SearchField aria-label="Buscar trabajador" placeholder="Buscar por nombre, email o rol…" value={busqueda} onChange={setBusqueda} className="ml-auto w-full sm:w-72" />
+                </div>
+                <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-left text-[13px]">
+                        <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
+                            <tr>
+                                <th className="px-5 py-2.5">Trabajador</th>
+                                <th className="px-5 py-2.5">Rol</th>
+                                <th className="px-5 py-2.5">Estado</th>
+                                <th className="px-5 py-2.5">Alta</th>
+                                <th className="px-5 py-2.5 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#f4f4f5]">
+                            {cargando && (
+                                [0, 1, 2].map(i => (
+                                    <tr key={i} aria-hidden="true">{[40, 20, 16, 16, 16].map((w, j) => <td key={j} className="px-5 py-3"><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
+                                ))
+                            )}
+                            {!cargando && !visibles.length && (
+                                <tr><td colSpan={5} className="px-5 py-12 text-center"><p className="font-medium">Ningún trabajador coincide con la búsqueda.</p><button type="button" onClick={() => setBusqueda('')} className="mt-2 cursor-pointer text-[13px] text-[#e1251b] hover:underline">Limpiar búsqueda</button></td></tr>
+                            )}
+                            {visibles.map(t => {
+                                const soyYo = t.id === yoId
+                                const nombre = t.nombre || t.email || 'Sin nombre'
+                                const iniciales = nombre.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('')
+                                return (
+                                    <tr key={t.id} className="transition hover:bg-[#fafafa]">
+                                        <td className="px-5 py-2.5">
+                                            <div className="flex items-center gap-3">
+                                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[11px] font-bold text-white">{iniciales}</span>
+                                                <div className="min-w-0 leading-tight">
+                                                    <p className="truncate font-semibold">{nombre}{soyYo && <span className="ml-2 text-xs font-normal text-[#71717a]">(tú)</span>}</p>
+                                                    {t.nombre && <p className="truncate text-xs text-[#71717a]">{t.email}</p>}
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-5 py-2.5">
+                                            <SelectField aria-label={`Rol de ${nombre}`} className="w-32" isDisabled={soyYo}
+                                                items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                                                value={t.rol} onChange={k => k !== null && k !== t.rol && cambiar(t, { rol: String(k) })} />
+                                        </td>
+                                        <td className="px-5 py-2.5">
+                                            <button
+                                                type="button"
+                                                disabled={soyYo}
+                                                onClick={() => cambiar(t, { activo: !t.activo })}
+                                                title={soyYo ? 'No puedes desactivarte a ti mismo' : t.activo ? 'Desactivar acceso' : 'Activar acceso'}
+                                                className={'cursor-pointer rounded-full px-2 py-0.5 text-xs font-medium transition disabled:cursor-default ' + (t.activo ? 'bg-[#e8f5ec] text-[#166534]' : 'bg-[#f4f4f5] text-[#52525b]')}
+                                            >
+                                                {t.activo ? 'Activo' : 'Desactivado'}
+                                            </button>
+                                        </td>
+                                        <td className="px-5 py-2.5 text-[#71717a]">{new Date(t.created_at).toLocaleDateString('es-ES')}</td>
+                                        <td className="px-5 py-2.5 text-right">
+                                            <button
+                                                type="button"
+                                                disabled={soyYo}
+                                                onClick={() => setAEliminar(t)}
+                                                className="cursor-pointer rounded-md border border-[#e4e4e7] px-3 py-1.5 text-xs font-semibold text-[#e1251b] transition hover:border-[#e1251b] hover:bg-[#fde9e8] disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                                Eliminar
+                                            </button>
+                                        </td>
+                                    </tr>
+                                )
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            {/* Confirmación de borrado */}
+            <ConfirmDialog
+                open={aEliminar !== null}
+                onOpenChange={o => { if (!o && !eliminando) setAEliminar(null) }}
+                title={`¿Eliminar a ${aEliminar?.nombre || aEliminar?.email || 'este trabajador'}?`}
+                description={`${aEliminar?.nombre || aEliminar?.email || 'Esta persona'} perderá el acceso a la aplicación. Esta acción no se puede deshacer.`}
+                confirmLabel="Eliminar trabajador"
+                cancelLabel="Cancelar"
+                destructive
+                isPending={eliminando}
+                pendingLabel="Eliminando…"
+                onConfirm={eliminar}
+            />
+        </div>
+    )
+}

@@ -1,0 +1,96 @@
+@layer theme, base, components, utilities;
+@import '@doscientos/ui/styles.css';
+@import "tailwindcss";
+
+/* Tipografía de toda la app */
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Tema de @doscientos/ui con los colores de Alchibesa (negro y rojo) */
+:root {
+  --radius: 0.5rem;
+  --background: #f4f4f5;
+  --foreground: #111111;
+  --card: #ffffff;
+  --primary: #111111;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #111111;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #fde9e8;
+  --accent-foreground: #e1251b;
+  --destructive: #e1251b;
+  --destructive-foreground: #ffffff;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --input: #d4d4d8;
+  --ring: #e1251b;
+  --surface-subtle: #fafafa;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Campos de @doscientos/ui a la escala del menú lateral (13 px). En móvil se
+   mantienen 16 px para que iOS no haga zoom al enfocar. */
+@media (min-width: 640px) {
+  [data-slot=input],
+  [data-slot=textarea],
+  [data-slot=select-trigger],
+  [data-slot=select-value],
+  [data-slot=combobox-input],
+  [data-slot=input-group-text],
+  [data-slot=select-item] {
+    font-size: 13px;
+  }
+  [data-slot=input],
+  [data-slot=select-trigger],
+  [data-slot=combobox-input] {
+    min-height: 2.125rem;
+  }
+  [data-slot=input-group] [data-slot=input] {
+    min-height: 0;
+  }
+  [data-slot=label],
+  [data-slot=field-label],
+  [data-slot=form-row] > label,
+  label.text-sm {
+    font-size: 12.5px;
+  }
+  [data-slot=field-description],
+  [data-slot=field-error] {
+    font-size: 12px;
+  }
+}
+
+/* Placeholders más claros para distinguirlos del texto escrito */
+input::placeholder,
+textarea::placeholder,
+[data-slot=input]::placeholder,
+[data-slot=textarea]::placeholder,
+[data-slot=combobox-input]::placeholder {
+  color: #c4c4cc;
+  opacity: 1;
+}
+[data-slot=select-value][data-placeholder] {
+  color: #c4c4cc;
+}
+
+/* Buscadores y campos con prefijo/sufijo (input-group) a la misma escala */
+[data-slot=input-group] {
+  min-height: 2.125rem;
+  height: 2.125rem;
+}
+[data-slot=input-group] [data-slot=input-group-control] {
+  min-height: 0;
+  height: 100%;
+}
+@media (min-width: 640px) {
+  [data-slot=input-group-control] {
+    font-size: 13px;
+  }
+}
+[data-slot=input-group] svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}

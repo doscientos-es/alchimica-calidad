@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1840 320">
+  <g transform="translate(0 50)">
+    <!-- Símbolo -->
+    <path d="M0 0H175V175H75A75 75 0 0 1 0 100Z" fill="#ec2227"/>
+    <g fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="miter">
+      <path d="M84 0V50H74"/>
+      <path d="M92 0L172 84L94 175"/>
+      <path d="M0 125H84V175"/>
+    </g>
+    <!-- Nombre -->
+    <text x="197" y="175" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="244" textLength="1593" lengthAdjust="spacingAndGlyphs" fill="#070908">ALCHIBESA</text>
+    <text x="1806" y="-12" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="40" fill="#070908">®</text>
+    <text x="1120" y="262" font-family="Arial, Helvetica, sans-serif" font-size="58" textLength="670" lengthAdjust="spacingAndGlyphs" fill="#070908">BUILDING CHEMICALS</text>
+  </g>
+</svg>

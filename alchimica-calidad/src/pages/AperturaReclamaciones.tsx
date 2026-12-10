@@ -1,0 +1,397 @@
+import { useEffect, useState } from 'react'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { supabase } from '../lib/auth'
+import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
+
+type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
+type Tramo = { fecha_envio: string; fecha_respuesta: string }
+type Ficha = {
+    id: string | null
+    numero: string; fecha_recepcion: string; cliente: string; producto: string; lote: string; cantidad_afectada: string
+    motivo: string; estado: string; descripcion: string
+    anexo_ensayos: string; anexo_albaran: string; anexo_fotos: string; anexo_abono: string
+    coste_producto: string; detalle_producto: string; coste_portes: string; detalle_portes: string; coste_personal: string; detalle_personal: string
+    ventas_nombre: string | null; ventas_fecha: string | null
+    area_nombre: string | null; area_fecha: string | null
+    gerencia_nombre: string | null; gerencia_fecha: string | null
+    circuito: Record<string, Tramo>
+}
+
+const CIRCUITO = [
+    { codigo: '1.0', tipologia: 'Mercancía equivocada / Preparación', destino: 'Almacén' },
+    { codigo: '2.0', tipologia: 'Calidad material / Desviación lote', destino: 'Laboratorio' },
+    { codigo: '3.0', tipologia: 'Inadecuación / Error prescripción', destino: 'Técnico' },
+    { codigo: '4.0', tipologia: 'Daños transporte / Retraso envío', destino: 'Logística' },
+    { codigo: '5.0', tipologia: 'Error facturación / Tarifas', destino: 'Administración' },
+]
+const ESTADOS = ['Abierta', 'En curso', 'Cerrada']
+
+const fichaVacia = (numero = ''): Ficha => ({
+    id: null, numero, fecha_recepcion: hoy(), cliente: '', producto: '', lote: '', cantidad_afectada: '',
+    motivo: '', estado: 'Abierta', descripcion: '',
+    anexo_ensayos: '', anexo_albaran: '', anexo_fotos: '', anexo_abono: '',
+    coste_producto: '', detalle_producto: '', coste_portes: '', detalle_portes: '', coste_personal: '', detalle_personal: '',
+    ventas_nombre: null, ventas_fecha: null, area_nombre: null, area_fecha: null, gerencia_nombre: null, gerencia_fecha: null,
+    circuito: {},
+})
+
+export function AperturaReclamaciones() {
+    const { perfil } = useOutletContext<ContextoApp>()
+    const esAdmin = perfil?.rol === 'admin'
+    const [filas, setFilas] = useState<Fila[] | null>(null)
+    const [busqueda, setBusqueda] = useState('')
+    const [ficha, setFicha] = useState<Ficha | null>(null)
+    const [guardando, setGuardando] = useState(false)
+    const [error, setError] = useState('')
+    const [aviso, setAviso] = useState('')
+    const [confirmarBorrado, setConfirmarBorrado] = useState(false)
+    const [errores, setErrores] = useState<Record<string, string>>({})
+    const [params, setParams] = useSearchParams()
+    const idUrl = params.get('id')
+
+    const consultaLista = () => supabase!
+        .from('reclamaciones')
+        .select('id, numero, fecha_recepcion, cliente, producto, motivo, estado, coste_total')
+        .order('created_at', { ascending: false })
+
+    const cargarLista = async () => {
+        if (!supabase) return
+        const { data, error } = await consultaLista()
+        if (error) setError(mensajeError(error))
+        setFilas((data ?? []) as Fila[])
+    }
+
+    useEffect(() => {
+        if (!supabase) return
+        consultaLista().then(({ data, error }) => {
+            if (error) setError(mensajeError(error))
+            setFilas((data ?? []) as Fila[])
+        })
+    }, [])
+
+    const nueva = async () => {
+        setError(''); setAviso(''); setErrores({})
+        if (idUrl) setParams({})
+        setFicha(fichaVacia(await siguienteNumero('reclamaciones', 'numero', 'RE')))
+    }
+
+    const abrir = async (id: string) => {
+        if (!supabase) return
+        setError(''); setAviso('')
+        const { data, error } = await supabase.from('reclamaciones').select('*, reclamacion_circuito(*)').eq('id', id).single()
+        if (error || !data) { setError(mensajeError(error)); setParams({}); return }
+        if (params.get('id') !== id) setParams({ id })
+        setErrores({})
+        const circuito: Record<string, Tramo> = {}
+        for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '' }
+        const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+        setFicha({
+            id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
+            lote: texto(data.lote), cantidad_afectada: texto(data.cantidad_afectada), motivo: texto(data.motivo), estado: data.estado, descripcion: texto(data.descripcion),
+            anexo_ensayos: texto(data.anexo_ensayos), anexo_albaran: texto(data.anexo_albaran), anexo_fotos: texto(data.anexo_fotos), anexo_abono: texto(data.anexo_abono),
+            coste_producto: Number(data.coste_producto) ? String(data.coste_producto) : '', detalle_producto: texto(data.detalle_producto),
+            coste_portes: Number(data.coste_portes) ? String(data.coste_portes) : '', detalle_portes: texto(data.detalle_portes),
+            coste_personal: Number(data.coste_personal) ? String(data.coste_personal) : '', detalle_personal: texto(data.detalle_personal),
+            ventas_nombre: data.ventas_nombre, ventas_fecha: data.ventas_fecha, area_nombre: data.area_nombre, area_fecha: data.area_fecha,
+            gerencia_nombre: data.gerencia_nombre, gerencia_fecha: data.gerencia_fecha,
+            circuito,
+        })
+    }
+
+    // Abre la ficha indicada en ?id= (también con atrás/adelante del navegador)
+    useEffect(() => {
+        if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
+    }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const campo = (k: keyof Ficha) => (v: string) => {
+        setFicha(f => f && { ...f, [k]: v })
+        if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
+    }
+    const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
+    const tramo = (codigo: string, k: keyof Tramo, v: string) =>
+        setFicha(f => f && { ...f, circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? { fecha_envio: '', fecha_respuesta: '' }), [k]: v } } })
+    const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
+
+    const guardar = async () => {
+        if (!supabase || !ficha) return
+        setError(''); setAviso('')
+        const e: Record<string, string> = {}
+        if (!ficha.numero.trim()) e.numero = 'Indica el número de reclamación.'
+        if (!ficha.cliente.trim()) e.cliente = 'Indica el cliente o razón social.'
+        for (const c of ['coste_producto', 'coste_portes', 'coste_personal'] as const) {
+            if (ficha[c] !== '' && importe(ficha[c]) < 0) e[c] = 'El importe no puede ser negativo.'
+        }
+        setErrores(e)
+        if (Object.values(e).some(Boolean)) { setError('Revisa los campos marcados.'); return }
+        setGuardando(true)
+        const datos = {
+            numero: ficha.numero.trim(), fecha_recepcion: vacioANull(ficha.fecha_recepcion), cliente: vacioANull(ficha.cliente),
+            producto: vacioANull(ficha.producto), lote: vacioANull(ficha.lote), cantidad_afectada: vacioANull(ficha.cantidad_afectada),
+            motivo: vacioANull(ficha.motivo), estado: ficha.estado, descripcion: vacioANull(ficha.descripcion),
+            anexo_ensayos: vacioANull(ficha.anexo_ensayos), anexo_albaran: vacioANull(ficha.anexo_albaran),
+            anexo_fotos: vacioANull(ficha.anexo_fotos), anexo_abono: vacioANull(ficha.anexo_abono),
+            coste_producto: importe(ficha.coste_producto), detalle_producto: vacioANull(ficha.detalle_producto),
+            coste_portes: importe(ficha.coste_portes), detalle_portes: vacioANull(ficha.detalle_portes),
+            coste_personal: importe(ficha.coste_personal), detalle_personal: vacioANull(ficha.detalle_personal),
+            ventas_fecha: ficha.ventas_fecha, area_fecha: ficha.area_fecha, gerencia_fecha: ficha.gerencia_fecha,
+        }
+        const res = ficha.id
+            ? await supabase.from('reclamaciones').update(datos).eq('id', ficha.id).select('id').single()
+            : await supabase.from('reclamaciones').insert(datos).select('id').single()
+        if (res.error || !res.data) { setGuardando(false); setError(mensajeError(res.error)); return }
+        const id = res.data.id as string
+
+        // Circuito: se guardan los tramos con alguna fecha y se borran los vacíos
+        const conDatos = CIRCUITO.filter(c => ficha.circuito[c.codigo]?.fecha_envio || ficha.circuito[c.codigo]?.fecha_respuesta)
+        const sinDatos = CIRCUITO.filter(c => !conDatos.includes(c)).map(c => c.codigo)
+        if (conDatos.length) {
+            const { error } = await supabase.from('reclamacion_circuito').upsert(conDatos.map(c => {
+                const t = ficha.circuito[c.codigo]
+                return { reclamacion_id: id, codigo: c.codigo, destino: c.destino, fecha_envio: vacioANull(t.fecha_envio), fecha_respuesta: vacioANull(t.fecha_respuesta), dias: diasEntre(t.fecha_envio, t.fecha_respuesta) }
+            }), { onConflict: 'reclamacion_id,codigo' })
+            if (error) { setGuardando(false); setError(mensajeError(error)); return }
+        }
+        if (sinDatos.length) await supabase.from('reclamacion_circuito').delete().eq('reclamacion_id', id).in('codigo', sinDatos)
+
+        setGuardando(false)
+        const num = ficha.numero
+        volver()
+        await cargarLista()
+        setAviso(`Reclamación ${num} guardada correctamente.`)
+    }
+
+    const eliminar = async () => {
+        if (!supabase || !ficha?.id) return
+        const { error } = await supabase.from('reclamaciones').delete().eq('id', ficha.id)
+        setConfirmarBorrado(false)
+        if (error) { setError(mensajeError(error)); return }
+        volver()
+        await cargarLista()
+        setAviso('Reclamación eliminada.')
+    }
+
+    const total = ficha ? importe(ficha.coste_producto) + importe(ficha.coste_portes) + importe(ficha.coste_personal) : 0
+    const visibles = (filas ?? []).filter(f => [f.numero, f.cliente, f.producto, f.motivo, f.estado].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
+    const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
+    const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
+    const cabecera = 'flex items-center gap-3 border-b border-[#e4e4e7] px-5 py-3'
+    const numero = 'flex size-5 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-semibold text-[#52525b]'
+    const opcionesMotivo = [{ id: '-', label: 'Sin indicar' }, ...CIRCUITO.map(c => ({ id: c.tipologia, label: c.tipologia }))]
+
+    return (
+        <div className="w-full">
+            {!ficha || (ficha.id !== null && ficha.id !== idUrl) ? (
+                <>
+                    {/* ---------- LISTADO ---------- */}
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <h1 className="text-lg font-semibold tracking-tight">Reclamaciones</h1>
+                        <button type="button" onClick={nueva} className={btnPrimario}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                            Nueva reclamación
+                        </button>
+                    </div>
+                    {error && <p role="alert" className="mt-6 rounded-md bg-[#fde9e8] px-4 py-2.5 text-[13px] text-[#b4231a]">{error}</p>}
+                    {aviso && <p role="status" className="mt-6 rounded-md bg-[#e8f5ec] px-4 py-2.5 text-[13px] text-[#166534]">{aviso}</p>}
+                    <section className={'mt-6 ' + tarjeta}>
+                        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
+                            <h2 className="text-[13px] font-semibold">Registro de reclamaciones</h2>
+                            <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, cliente, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full min-w-[760px] text-left text-[13px]">
+                                <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
+                                    <tr><th className="px-5 py-2.5">Número</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Cliente</th><th className="px-5 py-2.5">Producto</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5 text-right">Coste</th><th className="px-5 py-2.5"></th></tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
+                                    {filas === null ? (
+                                        [0, 1, 2, 3].map(i => (
+                                            <tr key={i} aria-hidden="true">{[24, 16, 32, 28, 14, 16, 4].map((w, j) => <td key={j}><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
+                                        ))
+                                    ) : visibles.length ? visibles.map(f => (
+                                        <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
+                                            <td className="font-semibold">{f.numero}</td>
+                                            <td>{fechaCorta(f.fecha_recepcion)}</td>
+                                            <td>{f.cliente || '—'}</td>
+                                            <td>{f.producto || '—'}</td>
+                                            <td><span className={claseEstado(f.estado)}>{f.estado}</span></td>
+                                            <td className="text-right font-medium tabular-nums">{euros(Number(f.coste_total))}</td>
+                                            <td className="text-right text-[#71717a]" aria-hidden="true">›</td>
+                                        </tr>
+                                    )) : (
+                                        <tr><td colSpan={7} className="py-12! text-center">
+                                            {filas.length ? (
+                                                <>
+                                                    <p className="font-medium">Ninguna reclamación coincide con la búsqueda.</p>
+                                                    <button type="button" onClick={() => setBusqueda('')} className="mt-2 cursor-pointer text-sm text-[#e1251b] hover:underline">Limpiar búsqueda</button>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <p className="font-medium">Aún no hay reclamaciones.</p>
+                                                    <p className="mt-1 text-sm text-[#71717a]">Las reclamaciones aparecen aquí cuando se registran.</p>
+                                                    <button type="button" onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva reclamación</button>
+                                                </>
+                                            )}
+                                        </td></tr>
+                                    )}
+                                </tbody>
+                                {filas !== null && visibles.length > 0 && (
+                                    <tfoot className="border-t border-[#e4e4e7] bg-[#fafafa] text-sm">
+                                        <tr><td colSpan={5} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
+                                    </tfoot>
+                                )}
+                            </table>
+                        </div>
+                    </section>
+                </>
+            ) : (
+                <>
+                    {/* ---------- FICHA ---------- */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
+                        <div>
+                            <nav aria-label="Ruta" className="flex items-center gap-1.5 text-sm text-[#71717a]">
+                                <Link to="/reclamaciones" onClick={volver} className="hover:text-[#111111]">Reclamaciones</Link>
+                                <span aria-hidden="true">/</span>
+                                <span className="text-[#111111]">{ficha.id ? ficha.numero : 'Nueva'}</span>
+                            </nav>
+                            <div className="mt-1 flex flex-wrap items-center gap-3">
+                                <h1 className="text-lg font-semibold tracking-tight">{ficha.id ? (ficha.cliente || ficha.numero) : 'Nueva reclamación'}</h1>
+                                <span className={claseEstado(ficha.estado)}>{ficha.estado}</span>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
+                        </div>
+                    </div>
+                    <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Ficha operativa de reclamación {ficha.numero}</h1>
+                    {error && <p role="alert" className="mt-6 rounded-md bg-[#fde9e8] px-4 py-2.5 text-[13px] text-[#b4231a] print:hidden">{error}</p>}
+                    {aviso && <p role="status" className="mt-6 rounded-md bg-[#e8f5ec] px-4 py-2.5 text-[13px] text-[#166534] print:hidden">{aviso}</p>}
+
+                    <div className="mt-6 space-y-6">
+                        {/* 1 */}
+                        <section className={tarjeta}>
+                            <div className={cabecera}><span className={numero}>1</span><h2 className="text-[13px] font-semibold">Registro comercial (Ventas)</h2></div>
+                            <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
+                                <TextField label="Nº Reclamación" placeholder="RE-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
+                                <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
+                                <TextField label="Cliente / Razón social" placeholder="Ej.: Construcciones Martí, S.L." required errorMessage={errores.cliente} className="sm:col-span-2" value={ficha.cliente} onChange={campo('cliente')} />
+                                <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
+                                <TextField label="Nº Lote" placeholder="Ej.: L-26-0153" value={ficha.lote} onChange={campo('lote')} />
+                                <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
+                                <SelectField label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={k => k !== null && campo('estado')(String(k))} />
+                                <SelectField label="Motivo" items={opcionesMotivo} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.motivo || '-'} onChange={k => campo('motivo')(k === null || k === '-' ? '' : String(k))} />
+                                <TextareaField label="Descripción de la incidencia" placeholder="Qué ha pasado, dónde y cómo lo ha detectado el cliente…" className="sm:col-span-2" rows={3} value={ficha.descripcion} onChange={campo('descripcion')} />
+                            </div>
+                        </section>
+
+                        {/* 2 */}
+                        <section className={tarjeta}>
+                            <div className={cabecera}><span className={numero}>2</span><h2 className="text-[13px] font-semibold">Circuito técnico por departamento y tiempos</h2></div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full min-w-[760px] text-left text-[13px]">
+                                    <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
+                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th></tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
+                                        {CIRCUITO.map(c => {
+                                            const t = ficha.circuito[c.codigo] ?? { fecha_envio: '', fecha_respuesta: '' }
+                                            const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
+                                            return (
+                                                <tr key={c.codigo}>
+                                                    <td className="font-semibold">{c.codigo}</td>
+                                                    <td>{c.tipologia}</td>
+                                                    <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
+                                                    <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
+                                                    <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
+                                                    <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
+                                                </tr>
+                                            )
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a]">Los días se calculan solos a partir de las dos fechas.</p>
+                        </section>
+
+                        {/* 3 */}
+                        <section className={tarjeta}>
+                            <div className={cabecera}><span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2></div>
+                            <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
+                                <TextField label="Anexo 1 · Informe de ensayos específicos" placeholder="Código o referencia del documento" value={ficha.anexo_ensayos} onChange={campo('anexo_ensayos')} />
+                                <TextField label="Anexo 2 · Copia del albarán de reposición" placeholder="Código o referencia del documento" value={ficha.anexo_albaran} onChange={campo('anexo_albaran')} />
+                                <TextField label="Anexo 3 · Fotografías / Evidencias en obra" placeholder="Código o referencia del documento" value={ficha.anexo_fotos} onChange={campo('anexo_fotos')} />
+                                <TextField label="Anexo 4 · Abono o factura rectificativa" placeholder="Código o referencia del documento" value={ficha.anexo_abono} onChange={campo('anexo_abono')} />
+                            </div>
+                        </section>
+
+                        {/* 4 */}
+                        <section className={tarjeta}>
+                            <div className={cabecera}><span className={numero}>4</span><h2 className="text-[13px] font-semibold">Valoración del coste económico</h2></div>
+                            <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-[minmax(0,14rem)_1fr]">
+                                <TextField label="Producto repuesto o destruido" type="number" min="0" step="0.01" suffix="€" inputMode="decimal" placeholder="0,00" errorMessage={errores.coste_producto} value={ficha.coste_producto} onChange={campo('coste_producto')} />
+                                <TextField label="Detalle / Justificación" value={ficha.detalle_producto} placeholder="Ej.: Reposición de 12 cubos" onChange={campo('detalle_producto')} />
+                                <TextField label="Portes y logística inversa" type="number" min="0" step="0.01" suffix="€" inputMode="decimal" placeholder="0,00" errorMessage={errores.coste_portes} value={ficha.coste_portes} onChange={campo('coste_portes')} />
+                                <TextField label="Detalle / Justificación" value={ficha.detalle_portes} placeholder="Ej.: Recogida y nuevo envío" onChange={campo('detalle_portes')} />
+                                <TextField label="Horas de personal / Desplazamientos" type="number" min="0" step="0.01" suffix="€" inputMode="decimal" placeholder="0,00" errorMessage={errores.coste_personal} value={ficha.coste_personal} onChange={campo('coste_personal')} />
+                                <TextField label="Detalle / Justificación" value={ficha.detalle_personal} placeholder="Ej.: Visita técnica a obra, 3 h" onChange={campo('detalle_personal')} />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4e4e7] bg-[#fafafa] px-5 py-3">
+                                <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase">Impacto económico total de la reclamación</span>
+                                <span className="text-base font-semibold tabular-nums">{euros(total)}</span>
+                            </div>
+                        </section>
+
+                        {/* 5 */}
+                        <section className={tarjeta}>
+                            <div className={cabecera}><span className={numero}>5</span><h2 className="text-[13px] font-semibold">Validación, autorización y cierre de expediente</h2></div>
+                            <div className="grid gap-x-6 gap-y-5 p-5 md:grid-cols-3">
+                                {([['ventas', 'Responsable de ventas'], ['area', 'Responsable de área'], ['gerencia', 'Gerencia / Calidad']] as const).map(([clave, titulo]) => {
+                                    const fecha = ficha[`${clave}_fecha`]
+                                    const nombre = ficha[`${clave}_nombre`]
+                                    const pendienteDeGuardar = fecha && !nombre
+                                    return (
+                                        <div key={clave} className="flex flex-col gap-3 rounded-md border border-[#e4e4e7] p-5">
+                                            <p className="text-xs font-bold tracking-wide text-[#e1251b] uppercase">{titulo}</p>
+                                            {fecha ? (
+                                                <div className="text-sm">
+                                                    <p className="font-semibold">{pendienteDeGuardar ? 'Conformidad a tu nombre' : nombre}</p>
+                                                    <p className="text-[#71717a]">{pendienteDeGuardar ? 'Se registrará al guardar' : 'Conforme el ' + fechaCorta(fecha)}</p>
+                                                </div>
+                                            ) : (
+                                                <p className="text-sm text-[#71717a]">Sin conformidad</p>
+                                            )}
+                                            <button type="button" className={btnSecundario + ' mt-auto self-start print:hidden'} onClick={() => setFicha(f => f && { ...f, [`${clave}_fecha`]: fecha ? null : hoy(), [`${clave}_nombre`]: null })}>
+                                                {fecha ? 'Retirar conformidad' : 'Dar conformidad'}
+                                            </button>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                            <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a] print:hidden">La conformidad queda registrada con tu usuario y la fecha del día al guardar.</p>
+                        </section>
+                    </div>
+
+                    {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
+                    <div className="sticky bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
+                        {error ? <p role="alert" className="mr-auto text-xs font-medium text-[#b4231a]">{error}</p> : <p className="mr-auto text-xs text-[#71717a]">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>}
+                        <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
+                        <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                    </div>
+                </>
+            )}
+
+            <ConfirmDialog
+                open={confirmarBorrado}
+                onOpenChange={setConfirmarBorrado}
+                title={`¿Eliminar la reclamación ${ficha?.numero ?? ''}?`}
+                description={`Se eliminarán la reclamación ${ficha?.numero ?? ''}${ficha?.cliente ? ' (' + ficha.cliente + ')' : ''} y su circuito por departamentos. Esta acción no se puede deshacer.`}
+                confirmLabel="Eliminar reclamación"
+                cancelLabel="Cancelar"
+                destructive
+                onConfirm={eliminar}
+            />
+        </div>
+    )
+}
