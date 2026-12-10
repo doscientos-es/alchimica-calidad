@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import Toast from '../components/Toast'
 import { TextField } from '@doscientos/ui'
 import { useNavigate } from 'react-router-dom'
 import { AuthError } from '@doscientos/auth-core'
@@ -56,13 +57,10 @@ export function Login() {
                         <TextField label="Email" type="email" autoComplete="email" required placeholder="nombre@alchibesa.com" value={email} onChange={setEmail} />
                         <TextField label="Contraseña" type="password" autoComplete="current-password" required placeholder="Tu contraseña" value={password} onChange={setPassword} />
 
-                        {error && (
-                            <p className="rounded-md border border-[#e1251b]/30 bg-[#fde9e8] px-3 py-2.5 text-sm text-[#e1251b]">{error}</p>
-                        )}
-
                         <button type="submit" disabled={!auth || cargando} className="w-full cursor-pointer rounded-md bg-[#111111] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#e1251b] disabled:cursor-not-allowed disabled:opacity-50">
                             {cargando ? 'Entrando…' : 'Entrar'}
                         </button>
+                        <Toast mensaje={error} tipo="error" onClose={() => setError('')} />
                     </form>
                 </div>
                 <p className="mt-6 text-center text-xs text-[#71717a]">Sistema de gestión de calidad · ISO 9001:2015</p>

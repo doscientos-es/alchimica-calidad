@@ -35,7 +35,8 @@ function App() {
     const qs = new URLSearchParams(search)
     const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos', informes: 'Informes y datos' }
     const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? ''] : undefined
-    const ficha = pathname !== '/control-calidad' ? null
+    const ficha = pathname === '/admin' ? (qs.get('nuevo') === '1' ? 'Nuevo trabajador' : qs.get('editar') ? 'Editar trabajador' : null)
+        : pathname !== '/control-calidad' ? null
         : qs.get('producto') ? (qs.get('producto') === 'nuevo' ? 'Nuevo producto' : 'Editar producto')
             : qs.get('lote') ? (qs.get('lote') === 'nuevo' ? 'Nuevo lote' : 'Ficha del lote') : null
     const migas = [{ texto: titulo, a: pathname }, ...(subtitulo ? [{ texto: subtitulo, a: `${pathname}?tab=${qs.get('tab')}` }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]

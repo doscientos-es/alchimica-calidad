@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import Toast from '../components/Toast'
 import { ConfirmDialog, SearchField, SelectField, TextField } from '@doscientos/ui'
+import { useSearchParams } from 'react-router-dom'
 import { auth, supabase } from '../lib/auth'
 
 type Trabajador = { id: string; email: string | null; nombre: string | null; rol: string; activo: boolean; created_at: string }
@@ -12,8 +14,23 @@ export function Admin() {
     const [busqueda, setBusqueda] = useState('')
     const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null)
 
-    const [formAbierto, setFormAbierto] = useState(false)
-    const [nuevo, setNuevo] = useState({ nombre: '', email: '', password: '', rol: 'usuario' })
+    // El alta va en su propia «página» (?nuevo=1): sobrevive a recargar y la cabecera la muestra
+    const [params, setParams] = useSearchParams()
+    const editarId = params.get('editar')
+    const formAbierto = params.get('nuevo') === '1' || !!editarId
+    const setFormAbierto = (abrir: boolean) => setParams(abrir ? { nuevo: '1' } : {})
+    const vacio = { nombre: '', email: '', password: '', rol: 'usuario', activo: true }
+    const [nuevo, setNuevo] = useState(vacio)
+    const editando = editarId ? trabajadores.find(t => t.id === editarId) : undefined
+    const editandoMe = editarId === yoId
+    // Al abrir ?editar=<id> (o recargar) se rellenan los campos con los datos del trabajador
+    const [cargadoId, setCargadoId] = useState<string | null>(null)
+    if (editando && cargadoId !== editando.id) {
+        setCargadoId(editando.id)
+        setNuevo({ nombre: editando.nombre ?? '', email: editando.email ?? '', password: '', rol: editando.rol, activo: editando.activo })
+    }
+    const abrirEdicion = (t: Trabajador) => { setAviso(null); setCargadoId(null); setParams({ editar: t.id }) }
+    const cerrarForm = () => { setNuevo(vacio); setCargadoId(null); setParams({}) }
     const [guardando, setGuardando] = useState(false)
 
     const [aEliminar, setAEliminar] = useState<Trabajador | null>(null)
@@ -69,12 +86,13 @@ export function Admin() {
         e.preventDefault()
         setGuardando(true)
         setAviso(null)
-        const err = await llamarFuncion({ accion: 'crear', ...nuevo })
+        const err = editarId
+            ? await llamarFuncion({ accion: 'editar', userId: editarId, ...nuevo })
+            : await llamarFuncion({ accion: 'crear', ...nuevo })
         setGuardando(false)
         if (err) { setAviso({ tipo: 'error', texto: err }); return }
-        setAviso({ tipo: 'ok', texto: `Trabajador ${nuevo.nombre || nuevo.email} creado.` })
-        setNuevo({ nombre: '', email: '', password: '', rol: 'usuario' })
-        setFormAbierto(false)
+        setAviso({ tipo: 'ok', texto: `Trabajador ${nuevo.nombre || nuevo.email} ${editarId ? 'actualizado' : 'creado'} correctamente.` })
+        cerrarForm()
         cargar()
     }
 
@@ -112,46 +130,56 @@ export function Admin() {
     return (
         <div className="w-full">
             {/* Cabecera */}
-            <div className="flex flex-wrap items-end justify-between gap-4">
-                <div className="flex items-center gap-4">
-                    <div>
-                        <h1 className="text-lg font-semibold tracking-tight">Trabajadores</h1>
-                    </div>
+            {formAbierto ? (
+                <div>
+                    <nav aria-label="Ruta" className="flex items-center gap-1.5 text-[13px] text-[#71717a]">
+                        <button type="button" className="cursor-pointer hover:text-[#e1251b] hover:underline" onClick={cerrarForm}>Trabajadores</button>
+                        <span className="text-[#d4d4d8]">/</span>
+                        <span className="text-[#111111]">{editarId ? (editando?.nombre || editando?.email || 'Editar') : 'Nuevo'}</span>
+                    </nav>
+                    <h1 className="mt-1 text-lg font-semibold tracking-tight">{editarId ? 'Editar trabajador' : 'Nuevo trabajador'}</h1>
                 </div>
-                <button type="button" onClick={() => { setFormAbierto(v => !v); setAviso(null) }} className="flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b]">
-                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-                    Nuevo trabajador
-                </button>
-            </div>
-
-            {aviso && (
-                <p className={'mt-6 rounded-md border px-3 py-2 text-[13px] font-medium ' + (aviso.tipo === 'ok' ? 'border-[#e4e4e7] bg-white text-[#111111]' : 'border-[#e1251b]/30 bg-[#fde9e8] text-[#e1251b]')}>
-                    {aviso.texto}
-                </p>
+            ) : (
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                    <h1 className="text-lg font-semibold tracking-tight">Trabajadores</h1>
+                    <button type="button" onClick={() => { setFormAbierto(true); setAviso(null) }} className="flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b]">
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                        Nuevo trabajador
+                    </button>
+                </div>
             )}
+
+            <Toast mensaje={aviso?.texto ?? ''} tipo={aviso?.tipo === 'ok' ? 'ok' : 'error'} onClose={() => setAviso(null)} />
 
             {/* Alta de trabajador */}
             {formAbierto && (
                 <form onSubmit={crear} className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
                     <div className="border-b border-[#e4e4e7] px-5 py-3">
-                        <h2 className="text-[13px] font-semibold">Nuevo trabajador</h2>
+                        <h2 className="text-[13px] font-semibold">Datos de acceso</h2>
                     </div>
                     <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                         <TextField label="Nombre completo" placeholder="Ej.: Marta Puig Soler" value={nuevo.nombre} onChange={v => setNuevo({ ...nuevo, nombre: v })} />
                         <TextField label="Email" type="email" required placeholder="nombre@alchibesa.com" autoComplete="off" value={nuevo.email} onChange={v => setNuevo({ ...nuevo, email: v })} />
-                        <TextField label="Contraseña inicial" type="password" required minLength={8} autoComplete="new-password" placeholder="Mínimo 8 caracteres" description="La persona podrá cambiarla después." value={nuevo.password} onChange={v => setNuevo({ ...nuevo, password: v })} />
+                        <TextField label={editarId ? 'Nueva contraseña' : 'Contraseña inicial'} type="password" required={!editarId} minLength={8} autoComplete="new-password" placeholder={editarId ? 'Déjala vacía para no cambiarla' : 'Mínimo 8 caracteres'} description={editarId ? 'Solo si quieres cambiarla. Mínimo 8 caracteres.' : 'La persona podrá cambiarla después.'} value={nuevo.password} onChange={v => setNuevo({ ...nuevo, password: v })} />
                         <SelectField label="Rol" items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                            isDisabled={editandoMe} description={editandoMe ? 'No puedes cambiar tu propio rol.' : undefined}
                             value={nuevo.rol} onChange={k => k !== null && setNuevo({ ...nuevo, rol: String(k) })} />
+                        {editarId && (
+                            <SelectField label="Acceso" items={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                                isDisabled={editandoMe} description={editandoMe ? 'No puedes desactivarte a ti mismo.' : 'Desactivado: no puede entrar en la aplicación.'}
+                                value={nuevo.activo ? 'si' : 'no'} onChange={k => k !== null && setNuevo({ ...nuevo, activo: k === 'si' })} />
+                        )}
                     </div>
-                    <div className="flex justify-end gap-2 border-t border-[#e4e4e7] bg-[#fafafa] px-5 py-2.5">
-                        <button type="button" onClick={() => setFormAbierto(false)} className="cursor-pointer rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Cancelar</button>
-                        <button type="submit" disabled={guardando} className="cursor-pointer rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:opacity-50">{guardando ? 'Creando…' : 'Crear trabajador'}</button>
+                    <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur">
+                        <p className="mr-auto text-xs text-[#71717a]">{editarId ? 'Obligatorio: email.' : 'Obligatorios: email y contraseña inicial.'}</p>
+                        <button type="button" onClick={cerrarForm} className="cursor-pointer rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Cancelar</button>
+                        <button type="submit" disabled={guardando} className="cursor-pointer rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:opacity-50">{guardando ? 'Guardando…' : editarId ? 'Guardar cambios' : 'Crear trabajador'}</button>
                     </div>
                 </form>
             )}
 
             {/* Lista */}
-            <section className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+            {!formAbierto && <section className="mt-6 overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
                 <div className="flex flex-wrap items-center gap-3 border-b border-[#e4e4e7] px-5 py-3">
                     <h2 className="text-[13px] font-semibold">Usuarios</h2>
                     <SearchField aria-label="Buscar trabajador" placeholder="Buscar por nombre, email o rol…" value={busqueda} onChange={setBusqueda} className="ml-auto w-full sm:w-72" />
@@ -208,7 +236,8 @@ export function Admin() {
                                             </button>
                                         </td>
                                         <td className="px-5 py-2.5 text-[#71717a]">{new Date(t.created_at).toLocaleDateString('es-ES')}</td>
-                                        <td className="px-5 py-2.5 text-right">
+                                        <td className="space-x-2 px-5 py-2.5 text-right whitespace-nowrap">
+                                            <button type="button" onClick={() => abrirEdicion(t)} className="cursor-pointer rounded-md border border-[#e4e4e7] px-3 py-1.5 text-xs font-semibold transition hover:border-[#111111]">Editar</button>
                                             <button
                                                 type="button"
                                                 disabled={soyYo}
@@ -224,7 +253,7 @@ export function Admin() {
                         </tbody>
                     </table>
                 </div>
-            </section>
+            </section>}
 
             {/* Confirmación de borrado */}
             <ConfirmDialog

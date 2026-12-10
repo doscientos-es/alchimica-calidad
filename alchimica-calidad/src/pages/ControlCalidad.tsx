@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
@@ -389,8 +390,6 @@ export function ControlCalidad() {
                     <button type="button" className={pestaña('informes')} onClick={() => setTab('informes')}>Informes y datos</button>
                 </nav>
 
-                {error && <p className="mb-6 rounded-md bg-[#fde9e8] px-4 py-2.5 text-[13px] text-[#b4231a] print:hidden">{error}</p>}
-                {aviso && <p className="mb-6 rounded-md bg-[#e8f5ec] px-4 py-2.5 text-[13px] text-[#166534] print:hidden">{aviso}</p>}
                 {!db && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
 
                 {/* ---------- RESUMEN ---------- */}
@@ -624,6 +623,10 @@ export function ControlCalidad() {
                     </section>
                 )}
             </div>
+
+            {error
+                ? <Toast mensaje={error} tipo="error" onClose={() => setError('')} />
+                : <Toast mensaje={aviso} onClose={() => setAviso('')} />}
 
             <ConfirmDialog
                 open={borrado !== null}

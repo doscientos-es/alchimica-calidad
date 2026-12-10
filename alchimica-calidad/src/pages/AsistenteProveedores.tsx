@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Toast from '../components/Toast'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
@@ -150,8 +151,6 @@ export function AsistenteProveedores() {
                             Nueva recepción
                         </button>
                     </div>
-                    {error && <p role="alert" className="mt-6 rounded-md bg-[#fde9e8] px-4 py-2.5 text-[13px] text-[#b4231a]">{error}</p>}
-                    {aviso && <p role="status" className="mt-6 rounded-md bg-[#e8f5ec] px-4 py-2.5 text-[13px] text-[#166534]">{aviso}</p>}
                     <section className={'mt-6 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de recepciones</h2>
@@ -219,8 +218,7 @@ export function AsistenteProveedores() {
                         </div>
                     </div>
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Recepción y evaluación de proveedor {ficha.numero_entrada}</h1>
-                    {error && <p role="alert" className="mt-6 rounded-md bg-[#fde9e8] px-4 py-2.5 text-[13px] text-[#b4231a] print:hidden">{error}</p>}
-                    {aviso && <p role="status" className="mt-6 rounded-md bg-[#e8f5ec] px-4 py-2.5 text-[13px] text-[#166534] print:hidden">{aviso}</p>}
+                    
 
                     <div className="mt-6 space-y-6">
                         {/* 1 */}
@@ -297,12 +295,16 @@ export function AsistenteProveedores() {
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
                     <div className="sticky bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
-                        {error ? <p role="alert" className="mr-auto text-xs font-medium text-[#b4231a]">{error}</p> : <p className="mr-auto text-xs text-[#71717a]">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>}
+                        <p className="mr-auto text-xs text-[#71717a]">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
                         <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>
                 </>
             )}
+
+            {error
+                ? <Toast mensaje={error} tipo="error" onClose={() => setError('')} />
+                : <Toast mensaje={aviso} onClose={() => setAviso('')} />}
 
             <ConfirmDialog
                 open={confirmarBorrado}

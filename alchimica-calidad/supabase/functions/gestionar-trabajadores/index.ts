@@ -1,4 +1,4 @@
-// Edge Function: alta y baja de trabajadores (solo administradores).
+// Edge Function: alta, edición y baja de trabajadores (solo administradores).
 // Usa la clave service_role, que vive en el servidor de Supabase y nunca llega al navegador.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -72,6 +72,39 @@ Deno.serve(async (req) => {
         if (errPerfil) return responder(500, { error: 'Usuario creado, pero no se ha podido guardar su rol.' })
 
         return responder(200, { ok: true, id: data.user.id })
+    }
+
+    // ---------- Editar trabajador ----------
+    if (body.accion === 'editar') {
+        const userId = String(body.userId ?? '')
+        const email = String(body.email ?? '').trim().toLowerCase()
+        const password = String(body.password ?? '')
+        const nombre = String(body.nombre ?? '').trim()
+        const rol = String(body.rol ?? 'usuario')
+        const activo = body.activo !== false
+        if (!userId) return responder(400, { error: 'Falta el usuario.' })
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return responder(400, { error: 'El email no es válido.' })
+        if (password && password.length < 8) return responder(400, { error: 'La contraseña debe tener al menos 8 caracteres.' })
+        if (!ROLES.includes(rol)) return responder(400, { error: 'Rol no válido.' })
+
+        const { data: actual } = await admin.from('profiles').select('rol, activo').eq('id', userId).maybeSingle()
+        if (!actual) return responder(404, { error: 'El trabajador no existe.' })
+        // Un admin no puede quitarse a sí mismo el rol ni desactivarse (se quedaría fuera)
+        if (userId === yo.id && (rol !== actual.rol || activo !== actual.activo)) {
+            return responder(400, { error: 'No puedes cambiar tu propio rol ni desactivarte.' })
+        }
+
+        const cambiosAuth: Record<string, unknown> = { email, email_confirm: true, user_metadata: nombre ? { full_name: nombre } : {} }
+        if (password) cambiosAuth.password = password
+        const { error } = await admin.auth.admin.updateUserById(userId, cambiosAuth)
+        if (error) {
+            const yaExiste = /already|registered|exists/i.test(error.message ?? '')
+            return responder(400, { error: yaExiste ? 'Ya existe un usuario con ese email.' : 'No se han podido guardar los datos de acceso.' })
+        }
+        const { error: errPerfil } = await admin.from('profiles')
+            .update({ email, nombre: nombre || null, rol, activo }).eq('id', userId)
+        if (errPerfil) return responder(500, { error: 'No se ha podido guardar el perfil.' })
+        return responder(200, { ok: true })
     }
 
     // ---------- Eliminar trabajador ----------
