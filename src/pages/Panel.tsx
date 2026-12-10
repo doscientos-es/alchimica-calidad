@@ -37,48 +37,48 @@ export function Panel() {
         .slice(0, 10)
 
     return (
-        <div className="flex min-h-[calc(100vh-11rem)] flex-col gap-6 lg:min-h-[calc(100vh-8.6rem)]">
+        <div className="flex flex-col gap-4 sm:gap-6 lg:min-h-[calc(100vh-8.6rem)]">
             {/* Título y accesos rápidos */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="text-lg font-semibold tracking-tight">Panel de control</h1>
-                <div className="flex flex-wrap gap-2">
-                    <Link to="/reclamaciones" className="rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Nueva reclamación</Link>
-                    <Link to="/no-conformidad" className="rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Nueva no conformidad</Link>
+                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                    <Link to="/reclamaciones" className="text-center rounded-md border border-[#e4e4e7] bg-white px-3 py-2.5 sm:py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Nueva reclamación</Link>
+                    <Link to="/no-conformidad" className="text-center rounded-md border border-[#e4e4e7] bg-white px-3 py-2.5 sm:py-1.5 text-[13px] font-medium transition hover:border-[#111111]">Nueva no conformidad</Link>
                 </div>
             </div>
 
             {/* Indicadores */}
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-md border border-[#e4e4e7] bg-white p-5">
-                    <div className="flex items-center justify-between">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+                <div className="rounded-md border border-[#e4e4e7] bg-white p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                         <p className="text-[13px] font-medium text-[#71717a]">Productos</p>
-                        <span className="rounded-md bg-[#f4f4f5] p-2 text-[#111111]"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" /></svg></span>
+                        <span className="hidden rounded-md bg-[#f4f4f5] p-2 text-[#111111] sm:block"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" /></svg></span>
                     </div>
-                    <p className="mt-4 text-2xl leading-none font-semibold">{datos.products.length}</p>
+                    <p className="mt-2 sm:mt-4 text-2xl leading-none font-semibold">{datos.products.length}</p>
                     <p className="mt-2 text-xs text-[#71717a]">con especificaciones definidas</p>
                 </div>
-                <div className="rounded-md border border-[#e4e4e7] bg-white p-5">
-                    <div className="flex items-center justify-between">
+                <div className="rounded-md border border-[#e4e4e7] bg-white p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                         <p className="text-[13px] font-medium text-[#71717a]">Lotes registrados</p>
-                        <span className="rounded-md bg-[#f4f4f5] p-2 text-[#111111]"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg></span>
+                        <span className="hidden rounded-md bg-[#f4f4f5] p-2 text-[#111111] sm:block"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg></span>
                     </div>
-                    <p className="mt-4 text-2xl leading-none font-semibold">{total}</p>
+                    <p className="mt-2 sm:mt-4 text-2xl leading-none font-semibold">{total}</p>
                     <p className="mt-2 text-xs text-[#71717a]">en el laboratorio</p>
                 </div>
-                <div className="rounded-md border border-[#e4e4e7] bg-white p-5">
-                    <div className="flex items-center justify-between">
+                <div className="rounded-md border border-[#e4e4e7] bg-white p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                         <p className="text-[13px] font-medium text-[#71717a]">Pendientes de liberar</p>
-                        <span className="rounded-md bg-[#f4f4f5] p-2 text-[#111111]"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
+                        <span className="hidden rounded-md bg-[#f4f4f5] p-2 text-[#111111] sm:block"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
                     </div>
-                    <p className="mt-4 text-2xl leading-none font-semibold">{pendientes}</p>
+                    <p className="mt-2 sm:mt-4 text-2xl leading-none font-semibold">{pendientes}</p>
                     <p className="mt-2 text-xs text-[#71717a]">esperando decisión</p>
                 </div>
-                <div className="rounded-md border border-[#e4e4e7] bg-white p-5">
-                    <div className="flex items-center justify-between">
+                <div className="rounded-md border border-[#e4e4e7] bg-white p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                         <p className="text-[13px] font-medium text-[#71717a]">Tasa de aprobación</p>
-                        <span className="rounded-md bg-[#f4f4f5] p-2 text-[#111111]"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg></span>
+                        <span className="hidden rounded-md bg-[#f4f4f5] p-2 text-[#111111] sm:block"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg></span>
                     </div>
-                    <p className="mt-4 text-2xl leading-none font-semibold">{pct(aprobados)}<span className="text-lg text-[#71717a]">%</span></p>
+                    <p className="mt-2 sm:mt-4 text-2xl leading-none font-semibold">{pct(aprobados)}<span className="text-lg text-[#71717a]">%</span></p>
                     <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#f4f4f5]">
                         <div className="h-full rounded-full bg-[#111111] transition-all" style={{ width: `${pct(aprobados)}%` }}></div>
                     </div>
@@ -86,16 +86,28 @@ export function Panel() {
             </div>
 
             {/* Contenido principal: ocupa el resto de la pantalla */}
-            <div className="grid flex-1 gap-6 lg:grid-cols-3">
+            <div className="grid flex-1 gap-4 sm:gap-6 lg:grid-cols-3">
                 {/* Últimos lotes */}
-                <section className="flex min-h-[320px] flex-col overflow-hidden rounded-md border border-[#e4e4e7] bg-white lg:col-span-2">
+                <section className="flex flex-col sm:min-h-[320px] overflow-hidden rounded-md border border-[#e4e4e7] bg-white lg:col-span-2">
                     <div className="flex flex-wrap items-center gap-3 border-b border-[#e4e4e7] px-5 py-3">
                         <h2 className="text-[13px] font-semibold">Últimos lotes</h2>
-                        <SearchField aria-label="Buscar lote" placeholder="Buscar lote o producto…" value={busqueda} onChange={setBusqueda} className="ml-auto w-full sm:w-64" />
-                        <Link to="/control-calidad" className="text-[13px] font-medium text-[#e1251b] hover:underline">Ver todos</Link>
+                        <SearchField aria-label="Buscar lote" placeholder="Buscar lote o producto…" value={busqueda} onChange={setBusqueda} className="order-last w-full sm:order-none sm:ml-auto sm:w-64" />
+                        <Link to="/control-calidad" className="ml-auto sm:ml-0 text-[13px] font-medium text-[#e1251b] hover:underline">Ver todos</Link>
                     </div>
                     {ultimos.length ? (
-                        <div className="flex-1 overflow-x-auto">
+                        <>
+                        <ul className="divide-y divide-[#f4f4f5] sm:hidden">
+                            {ultimos.map(b => (
+                                <li key={b.id} className="flex items-center gap-3 px-4 py-3">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-[14px] font-semibold">{b.number}</p>
+                                        <p className="truncate text-[12px] text-[#71717a]">{nombreProducto(b.productId)} · {fechaCorta(b.date)}</p>
+                                    </div>
+                                    <span className={claseEstado(b.decision || 'Pendiente')}>{b.decision || 'Pendiente'}</span>
+                                </li>
+                            ))}
+                        </ul>
+                        <div className="hidden flex-1 overflow-x-auto sm:block">
                             <table className="w-full text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                                     <tr>
@@ -121,6 +133,7 @@ export function Panel() {
                                 </tbody>
                             </table>
                         </div>
+                        </>
                     ) : (
                         <div className="flex flex-1 flex-col items-center justify-center px-5 py-14 text-center">
                             <span className="flex size-12 items-center justify-center rounded-full bg-[#f4f4f5] text-[#71717a]">
@@ -143,7 +156,7 @@ export function Panel() {
                 </section>
 
                 {/* Columna derecha */}
-                <div className="flex flex-col gap-6">
+                <div className="flex flex-col gap-4 sm:gap-6">
                     {/* Estado de liberación */}
                     <section className="rounded-md border border-[#e4e4e7] bg-white">
                         <div className="border-b border-[#e4e4e7] px-5 py-3">

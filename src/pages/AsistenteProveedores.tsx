@@ -157,7 +157,7 @@ export function AsistenteProveedores() {
                             <SearchField aria-label="Buscar recepción" placeholder="Buscar entrada, proveedor, material…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[760px] text-left text-[13px]">
+                            <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                                     <tr><th className="px-5 py-2.5">Entrada</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Proveedor</th><th className="px-5 py-2.5">Material</th><th className="px-5 py-2.5 text-right">Puntuación</th><th className="px-5 py-2.5">Dictamen</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
@@ -168,13 +168,13 @@ export function AsistenteProveedores() {
                                         ))
                                     ) : visibles.length ? visibles.map(f => (
                                         <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
-                                            <td className="font-semibold">{f.numero_entrada}</td>
-                                            <td>{fechaCorta(f.fecha_recepcion)}</td>
-                                            <td>{f.proveedor}</td>
-                                            <td>{f.materia_prima || '—'}</td>
-                                            <td className="text-right font-medium tabular-nums">{f.puntuacion_total} <span className="text-[#71717a]">/ 40</span></td>
-                                            <td><span className={claseEstado(f.dictamen)}>{f.dictamen ?? 'Sin dictamen'}</span></td>
-                                            <td className="text-right text-[#71717a]" aria-hidden="true">›</td>
+                                            <td data-m="titulo" className="font-semibold">{f.numero_entrada}</td>
+                                            <td data-m="meta">{fechaCorta(f.fecha_recepcion)}</td>
+                                            <td data-m="meta">{f.proveedor}</td>
+                                            <td data-m="meta">{f.materia_prima || '—'}</td>
+                                            <td data-m="meta" className="text-right font-medium tabular-nums">{f.puntuacion_total} <span className="text-[#71717a]">/ 40</span></td>
+                                            <td data-m="estado"><span className={claseEstado(f.dictamen)}>{f.dictamen ?? 'Sin dictamen'}</span></td>
+                                            <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                         </tr>
                                     )) : (
                                         <tr><td colSpan={7} className="py-12! text-center">

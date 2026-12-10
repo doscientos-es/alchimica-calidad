@@ -199,7 +199,7 @@ export function AperturaReclamaciones() {
                             <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, cliente, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[760px] text-left text-[13px]">
+                            <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                                     <tr><th className="px-5 py-2.5">Número</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Cliente</th><th className="px-5 py-2.5">Producto</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5 text-right">Coste</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
@@ -210,13 +210,13 @@ export function AperturaReclamaciones() {
                                         ))
                                     ) : visibles.length ? visibles.map(f => (
                                         <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
-                                            <td className="font-semibold">{f.numero}</td>
-                                            <td>{fechaCorta(f.fecha_recepcion)}</td>
-                                            <td>{f.cliente || '—'}</td>
-                                            <td>{f.producto || '—'}</td>
-                                            <td><span className={claseEstado(f.estado)}>{f.estado}</span></td>
-                                            <td className="text-right font-medium tabular-nums">{euros(Number(f.coste_total))}</td>
-                                            <td className="text-right text-[#71717a]" aria-hidden="true">›</td>
+                                            <td data-m="titulo" className="font-semibold">{f.numero}</td>
+                                            <td data-m="meta">{fechaCorta(f.fecha_recepcion)}</td>
+                                            <td data-m="meta">{f.cliente || '—'}</td>
+                                            <td data-m="meta">{f.producto || '—'}</td>
+                                            <td data-m="estado"><span className={claseEstado(f.estado)}>{f.estado}</span></td>
+                                            <td data-m="meta" className="text-right font-medium tabular-nums">{euros(Number(f.coste_total))}</td>
+                                            <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                         </tr>
                                     )) : (
                                         <tr><td colSpan={7} className="py-12! text-center">
@@ -237,7 +237,7 @@ export function AperturaReclamaciones() {
                                 </tbody>
                                 {filas !== null && visibles.length > 0 && (
                                     <tfoot className="border-t border-[#e4e4e7] bg-[#fafafa] text-sm">
-                                        <tr><td colSpan={5} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
+                                        <tr><td data-m="titulo" colSpan={5} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td data-m="estado" className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
                                     </tfoot>
                                 )}
                             </table>

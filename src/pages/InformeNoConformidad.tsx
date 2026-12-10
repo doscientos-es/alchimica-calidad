@@ -186,7 +186,7 @@ export function InformeNoConformidad() {
                             <SearchField aria-label="Buscar no conformidad" placeholder="Buscar código, área, reclamación…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[760px] text-left text-[13px]">
+                            <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                                     <tr><th className="px-5 py-2.5">Código</th><th className="px-5 py-2.5">Apertura</th><th className="px-5 py-2.5">Área</th><th className="px-5 py-2.5">Origen</th><th className="px-5 py-2.5">Reclamación</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
@@ -199,13 +199,13 @@ export function InformeNoConformidad() {
                                         const estado = estadoDe(f.eficaz, f.calidad_fecha, f.acciones_correctoras?.[0]?.count ?? 0)
                                         return (
                                             <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
-                                                <td className="font-semibold">{f.numero}</td>
-                                                <td>{fechaCorta(f.fecha_apertura)}</td>
-                                                <td>{f.area || '—'}</td>
-                                                <td>{f.origen || '—'}</td>
-                                                <td>{f.reclamaciones?.numero || '—'}</td>
-                                                <td><span className={claseEstado(estado)}>{estado}</span></td>
-                                                <td className="text-right text-[#71717a]" aria-hidden="true">›</td>
+                                                <td data-m="titulo" className="font-semibold">{f.numero}</td>
+                                                <td data-m="meta">{fechaCorta(f.fecha_apertura)}</td>
+                                                <td data-m="meta">{f.area || '—'}</td>
+                                                <td data-m="meta">{f.origen || '—'}</td>
+                                                <td data-m="meta">{f.reclamaciones?.numero || '—'}</td>
+                                                <td data-m="estado"><span className={claseEstado(estado)}>{estado}</span></td>
+                                                <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                             </tr>
                                         )
                                     }) : (

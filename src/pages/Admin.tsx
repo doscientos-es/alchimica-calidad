@@ -185,7 +185,7 @@ export function Admin() {
                     <SearchField aria-label="Buscar trabajador" placeholder="Buscar por nombre, email o rol…" value={busqueda} onChange={setBusqueda} className="ml-auto w-full sm:w-72" />
                 </div>
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[720px] text-left text-[13px]">
+                    <table className="tabla-movil w-full min-w-[720px] text-left text-[13px]">
                         <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
                             <tr>
                                 <th className="px-5 py-2.5">Trabajador</th>
@@ -210,7 +210,7 @@ export function Admin() {
                                 const iniciales = nombre.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('')
                                 return (
                                     <tr key={t.id} className="transition hover:bg-[#fafafa]">
-                                        <td className="px-5 py-2.5">
+                                        <td data-m="titulo" className="px-5 py-2.5">
                                             <div className="flex items-center gap-3">
                                                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[11px] font-bold text-white">{iniciales}</span>
                                                 <div className="min-w-0 leading-tight">
@@ -219,12 +219,12 @@ export function Admin() {
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="px-5 py-2.5">
+                                        <td data-m="meta" className="px-5 py-2.5">
                                             <SelectField aria-label={`Rol de ${nombre}`} className="w-32" isDisabled={soyYo}
                                                 items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
                                                 value={t.rol} onChange={k => k !== null && k !== t.rol && cambiar(t, { rol: String(k) })} />
                                         </td>
-                                        <td className="px-5 py-2.5">
+                                        <td data-m="estado" className="px-5 py-2.5">
                                             <button
                                                 type="button"
                                                 disabled={soyYo}
@@ -235,8 +235,8 @@ export function Admin() {
                                                 {t.activo ? 'Activo' : 'Desactivado'}
                                             </button>
                                         </td>
-                                        <td className="px-5 py-2.5 text-[#71717a]">{new Date(t.created_at).toLocaleDateString('es-ES')}</td>
-                                        <td className="space-x-2 px-5 py-2.5 text-right whitespace-nowrap">
+                                        <td data-m="meta" className="px-5 py-2.5 text-[#71717a]">{new Date(t.created_at).toLocaleDateString('es-ES')}</td>
+                                        <td data-m="acciones" className="space-x-2 px-5 py-2.5 text-right whitespace-nowrap">
                                             <button type="button" onClick={() => abrirEdicion(t)} className="cursor-pointer rounded-md border border-[#e4e4e7] px-3 py-1.5 text-xs font-semibold transition hover:border-[#111111]">Editar</button>
                                             <button
                                                 type="button"

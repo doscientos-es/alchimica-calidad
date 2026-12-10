@@ -418,18 +418,18 @@ export function ControlCalidad() {
                                 <button type="button" className={btnPrimario} onClick={() => openProduct(null)}>{mas}Nuevo producto</button>
                             </div>
                             <div className="overflow-x-auto">
-                                <table className={tabla}>
+                                <table className={'tabla-movil ' + tabla}>
                                     <thead>
                                         <tr><th>Producto</th><th>Familia</th><th>Parámetros</th><th>Versión especificación</th><th>Acciones</th></tr>
                                     </thead>
                                     <tbody>
                                         {db.products.length ? db.products.map(p => (
                                             <tr key={p.id}>
-                                                <td><div className="font-semibold">{p.name}</div>{p.code && <div className="mt-0.5 text-xs text-[#71717a]">{p.code}</div>}</td>
-                                                <td>{p.family || '—'}</td>
-                                                <td className="tabular-nums">{p.tests.length}</td>
-                                                <td>{p.version || '—'}</td>
-                                                <td>
+                                                <td data-m="titulo"><div className="font-semibold">{p.name}</div>{p.code && <div className="mt-0.5 text-xs text-[#71717a]">{p.code}</div>}</td>
+                                                <td data-m="meta">{p.family || '—'}</td>
+                                                <td data-m="meta" className="tabular-nums">{p.tests.length}<span className="sm:hidden"> parámetros</span></td>
+                                                <td data-m="meta">{p.version ? <><span className="sm:hidden">v. </span>{p.version}</> : '—'}</td>
+                                                <td data-m="acciones">
                                                     <div className="flex items-center gap-2">
                                                         <button type="button" className={btnMini} onClick={() => openProduct(p.id)}>Editar</button>
                                                         {esAdmin && (
@@ -506,7 +506,7 @@ export function ControlCalidad() {
                                 <button type="button" className={btnPrimario} onClick={() => openBatch(null)}>{mas}Nuevo lote</button>
                             </div>
                             <div className="overflow-x-auto">
-                                <table className={tabla + ' min-w-[720px]'}>
+                                <table className={'tabla-movil ' + tabla + ' min-w-[720px]'}>
                                     <thead>
                                         <tr><th>Lote</th><th>Producto</th><th>Fabricación</th><th>Resultado ensayos</th><th>Liberación</th><th></th></tr>
                                     </thead>
@@ -517,12 +517,12 @@ export function ControlCalidad() {
                                             const visible = (b.number + productName + b.date + status + b.decision).toLowerCase().includes(search.toLowerCase())
                                             return (
                                                 <tr key={b.id} className={visible ? '' : 'hidden'}>
-                                                    <td className="font-semibold">{b.number}</td>
-                                                    <td>{productName}</td>
-                                                    <td>{fechaCorta(b.date)}</td>
-                                                    <td><span className={pillClass(status)}>{status}</span></td>
-                                                    <td><span className={pillClass(b.decision)}>{b.decision}</span></td>
-                                                    <td className="text-right"><button type="button" className={btnMini} onClick={() => openBatch(b.id)}>Abrir</button></td>
+                                                    <td data-m="titulo" className="font-semibold">{b.number}</td>
+                                                    <td data-m="meta">{productName}</td>
+                                                    <td data-m="meta">{fechaCorta(b.date)}</td>
+                                                    <td data-m="meta"><span className={pillClass(status)}>{status}</span></td>
+                                                    <td data-m="estado"><span className={pillClass(b.decision)}>{b.decision}</span></td>
+                                                    <td data-m="acciones" className="text-right"><button type="button" className={btnMini} onClick={() => openBatch(b.id)}>Abrir</button></td>
                                                 </tr>
                                             )
                                         }) : (

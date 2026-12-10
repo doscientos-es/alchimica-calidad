@@ -6,6 +6,14 @@ import { auth, supabase } from './lib/auth'
 function App() {
     const { pathname, search } = useLocation()
 
+    // Menú deslizante en móvil: se cierra al cambiar de página
+    const [menuAbierto, setMenuAbierto] = useState(false)
+    useEffect(() => { setMenuAbierto(false) }, [pathname, search])
+    useEffect(() => {
+        document.body.style.overflow = menuAbierto ? 'hidden' : ''
+        return () => { document.body.style.overflow = '' }
+    }, [menuAbierto])
+
     // Sesión de Supabase: undefined = comprobando, null = sin sesión
     const [sesion, setSesion] = useState<AuthSession | null | undefined>(auth ? undefined : null)
     useEffect(() => {
@@ -51,15 +59,8 @@ function App() {
     // Rol tal cual está guardado en Supabase (profiles.rol)
     const rolUsuario = perfil?.rol ? perfil.rol.charAt(0).toUpperCase() + perfil.rol.slice(1) : ''
 
-    return (
-        <div className="flex min-h-screen bg-[#f4f4f5] font-sans text-[#111111] antialiased print:block print:bg-white">
-            {/* ---------- MENÚ LATERAL ---------- */}
-            <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-[#e4e4e7] bg-white text-[#52525b] lg:flex print:hidden">
-                <Link to="/" className="flex h-[73px] flex-col justify-center border-b border-[#e4e4e7] bg-white px-5">
-                    <img src="/logo.svg" alt="ALCHIBESA Building Chemicals" className="h-9 w-auto self-start" />
-                </Link>
-
-                <div className="flex-1 overflow-y-auto px-3 py-5 text-[13px] font-medium">
+    const enlaces = (
+        <>
                     <p className="px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Principal</p>
                     <NavLink to="/" end className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
@@ -93,9 +94,9 @@ function App() {
                             </NavLink>
                         </>
                     )}
-                </div>
-
-                {/* Usuario */}
+        </>
+    )
+    const usuario = (
                 <div className="flex items-center gap-2.5 border-t border-[#e4e4e7] px-4 py-3">
                     {sesion.user.avatarUrl ? (
                         <img src={sesion.user.avatarUrl} alt="" className="size-8 shrink-0 rounded-full object-cover" />
@@ -110,16 +111,36 @@ function App() {
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
                     </button>
                 </div>
+    )
+
+    return (
+        <div className="flex min-h-screen bg-[#f4f4f5] font-sans text-[#111111] antialiased print:block print:bg-white">
+            {/* ---------- MENÚ LATERAL ---------- */}
+            <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-[#e4e4e7] bg-white text-[#52525b] lg:flex print:hidden">
+                <Link to="/" className="flex h-[73px] flex-col justify-center border-b border-[#e4e4e7] bg-white px-5">
+                    <img src="/logo.svg" alt="ALCHIBESA Building Chemicals" className="h-9 w-auto self-start" />
+                </Link>
+
+                <div className="flex-1 overflow-y-auto px-3 py-5 text-[13px] font-medium">
+                    {enlaces}
+                </div>
+
+                {usuario}
             </aside>
 
             {/* ---------- CONTENIDO ---------- */}
             <div className="flex min-w-0 flex-1 flex-col">
                 {/* Barra superior */}
-                <header className="sticky top-0 z-10 border-b border-[#e4e4e7] bg-white print:hidden">
-                    <div className="flex h-16 items-center gap-4 px-6 lg:h-[72px]">
-                        <Link to="/" className="lg:hidden">
-                            <img src="/logo.svg" alt="ALCHIBESA Building Chemicals" className="h-7 w-auto" />
-                        </Link>
+                <header className="sticky top-0 z-20 border-b border-[#e4e4e7] bg-white/95 backdrop-blur print:hidden">
+                    <div className="flex h-14 items-center gap-2 px-3 sm:px-6 lg:h-[72px] lg:gap-4">
+                        {/* Móvil: botón de menú y título de la página */}
+                        <button type="button" onClick={() => setMenuAbierto(true)} aria-label="Abrir menú" className="-ml-1 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#111111] active:bg-[#f4f4f5] lg:hidden">
+                            <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+                        </button>
+                        <div className="min-w-0 flex-1 leading-tight lg:hidden">
+                            <p className="truncate text-[15px] font-semibold">{ficha ?? titulo}</p>
+                            {(ficha || subtitulo) && <p className="truncate text-[11px] text-[#71717a]">{ficha ? titulo : subtitulo}</p>}
+                        </div>
                         <nav aria-label="Ruta" className="hidden items-center text-sm text-[#71717a] lg:flex">
                             <Link to="/" className="rounded transition hover:text-[#e1251b] hover:underline">Calidad</Link>
                             {migas.map((m, i) => {
@@ -132,30 +153,32 @@ function App() {
                                 )
                             })}
                         </nav>
-                        {/* En móvil no hay menú lateral: aquí va el botón de salir */}
-                        <button type="button" onClick={() => auth?.signOut()} className="ml-auto flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] px-3 py-2.5 text-sm font-semibold text-[#111111] transition hover:border-[#e1251b] hover:text-[#e1251b] lg:hidden">
-                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
-                            <span className="hidden sm:inline">Salir</span>
-                        </button>
-                        <Link to="/control-calidad?nuevo=lote" className="flex items-center gap-2 rounded-md bg-[#111111] lg:ml-auto px-4 py-2.5 text-sm font-semibold whitespace-nowrap text-white transition hover:bg-[#e1251b]">
+                        <Link to="/control-calidad?nuevo=lote" aria-label="Nuevo lote" className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#111111] px-3 py-2 text-sm font-semibold whitespace-nowrap text-white transition hover:bg-[#e1251b] sm:gap-2 sm:px-4 sm:py-2.5 lg:ml-auto">
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-                            Nuevo lote
+                            <span className="hidden sm:inline">Nuevo lote</span><span className="sm:hidden">Lote</span>
                         </Link>
                     </div>
-
-                    {/* Navegación en móvil */}
-                    <nav className="flex gap-1 overflow-x-auto [scrollbar-width:none] border-t border-[#e4e4e7] px-4 py-2 text-sm font-medium whitespace-nowrap lg:hidden">
-                        <NavLink to="/" end className={({ isActive }) => 'rounded-md px-3 py-1.5 ' + (isActive ? 'bg-[#111111] text-white' : 'hover:bg-[#fafafa]')}>Panel</NavLink>
-                        <NavLink to="/control-calidad" className={({ isActive }) => 'rounded-md px-3 py-1.5 ' + (isActive ? 'bg-[#111111] text-white' : 'hover:bg-[#fafafa]')}>Control de Calidad</NavLink>
-                        <NavLink to="/reclamaciones" className={({ isActive }) => 'rounded-md px-3 py-1.5 ' + (isActive ? 'bg-[#111111] text-white' : 'hover:bg-[#fafafa]')}>Reclamaciones</NavLink>
-                        <NavLink to="/proveedores" className={({ isActive }) => 'rounded-md px-3 py-1.5 ' + (isActive ? 'bg-[#111111] text-white' : 'hover:bg-[#fafafa]')}>Proveedores</NavLink>
-                        <NavLink to="/no-conformidad" className={({ isActive }) => 'rounded-md px-3 py-1.5 ' + (isActive ? 'bg-[#111111] text-white' : 'hover:bg-[#fafafa]')}>No conformidad</NavLink>
-                        {perfil?.rol === 'admin' && <NavLink to="/admin" className={({ isActive }) => 'rounded-md px-3 py-1.5 ' + (isActive ? 'bg-[#111111] text-white' : 'hover:bg-[#fafafa]')}>Trabajadores</NavLink>}
-                    </nav>
                 </header>
 
+                {/* Menú deslizante en móvil */}
+                <div className={'fixed inset-0 z-40 lg:hidden print:hidden ' + (menuAbierto ? '' : 'pointer-events-none')} aria-hidden={!menuAbierto}>
+                    <div onClick={() => setMenuAbierto(false)} className={'absolute inset-0 bg-black/40 transition-opacity duration-200 ' + (menuAbierto ? 'opacity-100' : 'opacity-0')} />
+                    <aside className={'absolute inset-y-0 left-0 flex w-[82%] max-w-[300px] flex-col bg-white text-[#52525b] shadow-xl transition-transform duration-200 ' + (menuAbierto ? 'translate-x-0' : '-translate-x-full')}>
+                        <div className="flex h-14 items-center justify-between border-b border-[#e4e4e7] pr-2 pl-5">
+                            <img src="/logo.svg" alt="ALCHIBESA Building Chemicals" className="h-7 w-auto" />
+                            <button type="button" onClick={() => setMenuAbierto(false)} aria-label="Cerrar menú" className="flex size-10 cursor-pointer items-center justify-center rounded-md text-[#71717a] active:bg-[#f4f4f5]">
+                                <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto px-3 py-5 text-[15px] font-medium [&_a]:py-3">
+                            {enlaces}
+                        </div>
+                        <div className="pb-[env(safe-area-inset-bottom)]">{usuario}</div>
+                    </aside>
+                </div>
+
                 {/* Aquí se pinta la página de cada ruta */}
-                <main className="flex-1 px-5 py-6 sm:px-6 lg:px-8 print:p-0">
+                <main className="flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 print:p-0">
                     <Outlet context={{ perfil }} />
                 </main>
             </div>
