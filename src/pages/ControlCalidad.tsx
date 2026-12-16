@@ -5,6 +5,7 @@ import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextFiel
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
+import { HistorialCalidad } from '../components/HistorialCalidad'
 
 type Test = { id: string; name: string; unit: string; min: string; max: string; method: string }
 type Product = { id: string; name: string; code: string; family: string; version: string; tests: Test[] }
@@ -26,7 +27,7 @@ type Batch = {
 // conforme: la NC tiene al menos una conformidad (área o Calidad) → el lote se da por conforme
 type NcLote = { id: string; numero: string; loteId: string; conforme: boolean }
 type Db = { products: Product[]; batches: Batch[]; ncs: NcLote[] }
-type Tab = 'inicio' | 'productos' | 'lotes'
+type Tab = 'inicio' | 'productos' | 'lotes' | 'historial'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
 
 const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
@@ -81,7 +82,7 @@ export function ControlCalidad() {
     // La pestaña y la ficha abierta viven en la URL (?tab=lotes&lote=…), así
     // sobreviven a recargar la página y la cabecera puede mostrarlas.
     const tabUrl = params.get('tab')
-    const tab: Tab = tabUrl === 'productos' || tabUrl === 'lotes' ? tabUrl : 'inicio'
+    const tab: Tab = tabUrl === 'productos' || tabUrl === 'lotes' || tabUrl === 'historial' ? tabUrl : 'inicio'
     const setTab = (t: Tab) => setParams(t === 'inicio' ? {} : { tab: t })
     const [editProduct, setEditProduct] = useState<string | null>(null)
     const [productDraft, setProductDraft] = useState<Product | null>(null)
@@ -421,13 +422,17 @@ export function ControlCalidad() {
             )}
 
             <div className={(fichaProducto || fichaLote ? 'mt-6 ' : '') + 'print:m-0'}>
-                <nav className={(fichaProducto || fichaLote ? 'hidden ' : '') + 'mb-5 grid grid-cols-3 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden'}>
+                <nav className={(fichaProducto || fichaLote ? 'hidden ' : '') + 'mb-5 grid grid-cols-4 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden'}>
                     <button type="button" className={pestaña('inicio')} onClick={() => setTab('inicio')}>Resumen</button>
                     <button type="button" className={pestaña('productos')} onClick={() => setTab('productos')}><span className="sm:hidden">Productos</span><span className="hidden sm:inline">Productos y especificaciones</span></button>
                     <button type="button" className={pestaña('lotes')} onClick={() => setTab('lotes')}><span className="sm:hidden">Lotes</span><span className="hidden sm:inline">Lotes y ensayos</span></button>
+                    <button type="button" className={pestaña('historial')} onClick={() => setTab('historial')}>Historial</button>
                 </nav>
 
-                {!db && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
+                {/* ---------- HISTORIAL ---------- */}
+                {tab === 'historial' && <HistorialCalidad />}
+
+                {!db && tab !== 'historial' && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
 
                 {/* ---------- RESUMEN ---------- */}
                 {db && tab === 'inicio' && (
