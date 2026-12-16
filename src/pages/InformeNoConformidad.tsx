@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
@@ -13,7 +13,7 @@ type Fila = {
     lotes: { numero: string } | null; productos: { nombre: string } | null
 }
 // Lote y producto de los que procede la NC (si se abrió al rechazar o bloquear un lote)
-type Origen = { loteId: string | null; lote: string | null; producto: string | null }
+type Origen = { loteId: string | null; productoId: string | null; lote: string | null; producto: string | null }
 type Accion = { descripcion: string; responsable: string; fecha_limite: string }
 type Ficha = {
     id: string | null
@@ -99,7 +99,7 @@ export function InformeNoConformidad() {
             fecha_verificacion: texto(data.fecha_verificacion), eficaz: data.eficaz, evidencias: texto(data.evidencias),
             area_nombre: data.area_nombre, area_fecha: data.area_fecha, calidad_nombre: data.calidad_nombre, calidad_fecha: data.calidad_fecha,
             vinculo: data.lote_id || data.producto_id ? {
-                loteId: data.lote_id, lote: data.lotes?.numero ?? null,
+                loteId: data.lote_id, productoId: data.producto_id, lote: data.lotes?.numero ?? null,
                 producto: data.productos ? data.productos.nombre + (data.productos.codigo ? ` (${data.productos.codigo})` : '') : null,
             } : null,
         })
@@ -109,6 +109,28 @@ export function InformeNoConformidad() {
     useEffect(() => {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ?lote=…: viene de guardar un lote Rechazado o Bloqueado → ficha nueva ligada a ese lote y su producto
+    const loteUrl = params.get('lote')
+    const estadoNav = useLocation().state as { descripcion?: string } | null
+    useEffect(() => {
+        if (!loteUrl || !supabase) return
+        Promise.all([
+            supabase.from('lotes').select('numero, decision, producto_id, productos(nombre, codigo)').eq('id', loteUrl).single(),
+            siguienteNumero('no_conformidades', 'numero', 'NC'),
+        ]).then(([{ data, error }, numero]) => {
+            if (error || !data) { setError(mensajeError(error)); setParams({}); return }
+            const prod = data.productos as unknown as { nombre: string; codigo: string | null } | null
+            const producto = prod ? prod.nombre + (prod.codigo ? ` (${prod.codigo})` : '') : null
+            setError(''); setErrores({})
+            setAviso(`Lote ${data.numero} guardado como ${data.decision.toLowerCase()}. Completa la no conformidad.`)
+            setFicha({
+                ...fichaVacia(numero), area: 'Laboratorio / Calidad', origen: 'Autocontrol interno',
+                descripcion: estadoNav?.descripcion ?? `Lote ${data.numero} de ${producto ?? 'producto'} ${data.decision.toLowerCase()} en control de calidad.`,
+                vinculo: { loteId: loteUrl, productoId: data.producto_id, lote: data.numero, producto },
+            })
+        })
+    }, [loteUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const campo = (k: keyof Ficha) => (v: string) => {
         setFicha(f => f && { ...f, [k]: v })
@@ -142,6 +164,7 @@ export function InformeNoConformidad() {
             origen: vacioANull(ficha.origen), descripcion: vacioANull(ficha.descripcion), causa_raiz: vacioANull(ficha.causa_raiz),
             fecha_verificacion: vacioANull(ficha.fecha_verificacion), eficaz: ficha.eficaz, evidencias: vacioANull(ficha.evidencias),
             area_fecha: ficha.area_fecha, calidad_fecha: ficha.calidad_fecha,
+            lote_id: ficha.vinculo?.loteId ?? null, producto_id: ficha.vinculo?.productoId ?? null,
         }
         const res = ficha.id
             ? await supabase.from('no_conformidades').update(datos).eq('id', ficha.id).select('id').single()
