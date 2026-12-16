@@ -125,7 +125,8 @@ export function ControlCalidad() {
         if (b.id && db?.ncs.some(n => n.loteId === b.id && n.conforme)) return 'Conforme'
         const p = product(b.productId)
         if (!p) return 'Sin producto'
-        if (!p.tests.length) return 'Sin especificaciones'
+        // Producto sin especificaciones: no hay ensayos con los que dar el lote por bueno
+        if (!p.tests.length) return 'No conforme'
         let pending = false, nonconform = false, review = false
         for (const t of p.tests) {
             const initial = testState(t, b.results?.[t.id])
