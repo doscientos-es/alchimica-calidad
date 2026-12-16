@@ -5,6 +5,8 @@ import { AutocompleteCombobox, Button, ConfirmDialog, Input, PopoverContent, Pop
 import { supabase } from '../lib/auth'
 import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
+import { AnexoArchivos } from '../components/AnexoArchivos'
+import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
@@ -39,7 +41,18 @@ type Ficha = {
     area_nombre: string | null; area_fecha: string | null
     gerencia_nombre: string | null; gerencia_fecha: string | null
     circuito: Record<string, Tramo>
+    adjuntos: Record<AnexoClave, Adjuntos>
 }
+
+// Anexos: carpeta en Storage, campo de referencia en la tabla y título
+type AnexoClave = 'ensayos' | 'albaran' | 'fotos' | 'abono'
+const ANEXOS: { clave: AnexoClave; campo: 'anexo_ensayos' | 'anexo_albaran' | 'anexo_fotos' | 'anexo_abono'; titulo: string }[] = [
+    { clave: 'ensayos', campo: 'anexo_ensayos', titulo: 'Anexo 1 · Informe de ensayos específicos' },
+    { clave: 'albaran', campo: 'anexo_albaran', titulo: 'Anexo 2 · Copia del albarán de reposición' },
+    { clave: 'fotos', campo: 'anexo_fotos', titulo: 'Anexo 3 · Fotografías / Evidencias en obra' },
+    { clave: 'abono', campo: 'anexo_abono', titulo: 'Anexo 4 · Abono o factura rectificativa' },
+]
+const adjuntosFicha = () => ({ ensayos: adjuntosVacios(), albaran: adjuntosVacios(), fotos: adjuntosVacios(), abono: adjuntosVacios() })
 
 const CIRCUITO = [
     { codigo: '1.0', tipologia: 'Mercancía equivocada / Preparación', destino: 'Almacén' },
@@ -56,7 +69,7 @@ const fichaVacia = (numero = ''): Ficha => ({
     anexo_ensayos: '', anexo_albaran: '', anexo_fotos: '', anexo_abono: '',
     coste_producto: '', detalle_producto: '', coste_portes: '', detalle_portes: '', coste_personal: '', detalle_personal: '',
     ventas_nombre: null, ventas_fecha: null, area_nombre: null, area_fecha: null, gerencia_nombre: null, gerencia_fecha: null,
-    circuito: {},
+    circuito: {}, adjuntos: adjuntosFicha(),
 })
 
 export function AperturaReclamaciones() {
@@ -109,6 +122,12 @@ export function AperturaReclamaciones() {
         const circuito: Record<string, Tramo> = {}
         for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '', notas: t.notas ?? '' }
         const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+        // Archivos ya subidos de cada anexo
+        const adjuntos = adjuntosFicha()
+        await Promise.all(ANEXOS.map(async a => {
+            const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${a.clave}`, { sortBy: { column: 'name', order: 'asc' } })
+            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}` }))
+        }))
         setFicha({
             id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
             lote: texto(data.lote), cantidad_afectada: texto(data.cantidad_afectada), motivo: texto(data.motivo), estado: data.estado, descripcion: texto(data.descripcion),
@@ -118,7 +137,7 @@ export function AperturaReclamaciones() {
             coste_personal: Number(data.coste_personal) ? String(data.coste_personal) : '', detalle_personal: texto(data.detalle_personal),
             ventas_nombre: data.ventas_nombre, ventas_fecha: data.ventas_fecha, area_nombre: data.area_nombre, area_fecha: data.area_fecha,
             gerencia_nombre: data.gerencia_nombre, gerencia_fecha: data.gerencia_fecha,
-            circuito,
+            circuito, adjuntos,
         })
     }
 
@@ -209,8 +228,30 @@ export function AperturaReclamaciones() {
         }
         if (sinDatos.length) await supabase.from('reclamacion_circuito').delete().eq('reclamacion_id', id).in('codigo', sinDatos)
 
+        // Anexos: se quitan los marcados y se suben los nuevos
+        const fallos: string[] = []
+        const almacen = supabase.storage.from(BUCKET_RECLAMACIONES)
+        for (const a of ANEXOS) {
+            const adj = ficha.adjuntos[a.clave]
+            if (adj.borrar.length) {
+                const { error } = await almacen.remove(adj.borrar)
+                if (error) fallos.push(`no se han podido quitar archivos del ${a.titulo.split(' · ')[0]}`)
+            }
+            for (const f of adj.nuevos) {
+                const { error } = await almacen.upload(rutaArchivo(`${id}/${a.clave}`, f), f, { contentType: f.type || undefined })
+                if (error) fallos.push(`${f.name} (${mensajeError(error)})`)
+            }
+        }
+
         setGuardando(false)
         const num = ficha.numero
+        if (fallos.length) {
+            // La reclamación está guardada: se reabre para que se vea qué archivos faltan
+            await cargarLista()
+            await abrir(id)
+            setError(`Reclamación ${num} guardada, pero hay archivos que no se han podido subir: ${fallos.join('; ')}.`)
+            return
+        }
         volver()
         await cargarLista()
         setAviso(`Reclamación ${num} guardada correctamente.`)
@@ -221,6 +262,9 @@ export function AperturaReclamaciones() {
         const { error } = await supabase.from('reclamaciones').delete().eq('id', ficha.id)
         setConfirmarBorrado(false)
         if (error) { setError(mensajeError(error)); return }
+        // Se borran también sus archivos adjuntos
+        const rutas = ANEXOS.flatMap(a => ficha.adjuntos[a.clave].existentes.map(x => x.ruta))
+        if (rutas.length) await supabase.storage.from(BUCKET_RECLAMACIONES).remove(rutas)
         volver()
         await cargarLista()
         setAviso('Reclamación eliminada.')
@@ -418,10 +462,13 @@ export function AperturaReclamaciones() {
                         <section className={tarjeta}>
                             <div className={cabecera}><span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2></div>
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
-                                <TextField label="Anexo 1 · Informe de ensayos específicos" placeholder="Código o referencia del documento" value={ficha.anexo_ensayos} onChange={campo('anexo_ensayos')} />
-                                <TextField label="Anexo 2 · Copia del albarán de reposición" placeholder="Código o referencia del documento" value={ficha.anexo_albaran} onChange={campo('anexo_albaran')} />
-                                <TextField label="Anexo 3 · Fotografías / Evidencias en obra" placeholder="Código o referencia del documento" value={ficha.anexo_fotos} onChange={campo('anexo_fotos')} />
-                                <TextField label="Anexo 4 · Abono o factura rectificativa" placeholder="Código o referencia del documento" value={ficha.anexo_abono} onChange={campo('anexo_abono')} />
+                                {ANEXOS.map(a => (
+                                    <div key={a.clave} className="space-y-2">
+                                        <AnexoArchivos titulo={a.titulo} valor={ficha.adjuntos[a.clave]}
+                                            onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })} />
+                                        <Input aria-label={`Referencia del ${a.titulo}`} placeholder="Referencia del documento (opcional)" value={ficha[a.campo]} onChange={e => campo(a.campo)(e.target.value)} />
+                                    </div>
+                                ))}
                             </div>
                         </section>
 
