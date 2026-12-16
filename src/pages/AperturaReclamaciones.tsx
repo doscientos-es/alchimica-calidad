@@ -180,10 +180,14 @@ export function AperturaReclamaciones() {
         setErrores(e)
         if (Object.values(e).some(Boolean)) { setError('Revisa los campos marcados.'); return }
         setGuardando(true)
+        // Con al menos una conformidad se cierra; sin ninguna no puede quedar cerrada
+        const conforme = !!(ficha.ventas_fecha || ficha.area_fecha || ficha.gerencia_fecha)
+        const conFechas = Object.values(ficha.circuito).some(t => t.fecha_envio || t.fecha_respuesta)
+        const estado = conforme ? 'Cerrada' : ficha.estado === 'Cerrada' ? (conFechas ? 'En curso' : 'Abierta') : ficha.estado
         const datos = {
             numero: ficha.numero.trim(), fecha_recepcion: vacioANull(ficha.fecha_recepcion), cliente: vacioANull(ficha.cliente),
             producto: vacioANull(ficha.producto), lote: vacioANull(ficha.lote), cantidad_afectada: vacioANull(ficha.cantidad_afectada),
-            motivo: vacioANull(ficha.motivo), estado: ficha.estado, descripcion: vacioANull(ficha.descripcion),
+            motivo: vacioANull(ficha.motivo), estado, descripcion: vacioANull(ficha.descripcion),
             anexo_ensayos: vacioANull(ficha.anexo_ensayos), anexo_albaran: vacioANull(ficha.anexo_albaran),
             anexo_fotos: vacioANull(ficha.anexo_fotos), anexo_abono: vacioANull(ficha.anexo_abono),
             coste_producto: importe(ficha.coste_producto), detalle_producto: vacioANull(ficha.detalle_producto),
