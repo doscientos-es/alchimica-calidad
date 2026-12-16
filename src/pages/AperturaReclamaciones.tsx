@@ -364,7 +364,13 @@ export function AperturaReclamaciones() {
                                     renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{(l.materia || l.proveedor) && <span className="text-xs text-[#71717a]">{[l.materia, l.proveedor].filter(Boolean).join(' · ')}</span>}</span>}
                                     inputValue={ficha.lote} onInputChange={campo('lote')}
                                     value={lotes.some(l => l.id === ficha.lote) ? ficha.lote : null}
-                                    onChange={(k, l) => { if (k === null) return; campo('lote')(String(k)); if (!ficha.producto && l?.materia) campo('producto')(l.materia) }} />
+                                    onChange={(k, l) => {
+                                        if (k === null) return
+                                        // El producto se cambia si estaba vacío o lo había puesto un lote; si lo escribiste a mano, se respeta
+                                        const puestoPorLote = lotes.some(x => x.materia && x.materia === ficha.producto)
+                                        campo('lote')(String(k))
+                                        if (l?.materia && (!ficha.producto.trim() || puestoPorLote)) campo('producto')(l.materia)
+                                    }} />
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
                                 <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
                                 <div className="sm:hidden"><Segmentado label="Estado" opciones={ESTADOS.map(e => ({ id: e, label: e }))} valor={ficha.estado} onChange={campo('estado')} /></div>
