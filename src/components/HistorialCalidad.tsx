@@ -33,8 +33,7 @@ const valor = (v: unknown) => {
 }
 const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })
-// En la base de datos se guarda "Modificado"; en pantalla se muestra "Editado"
-const NOMBRE_ACCION = { Creado: 'Creado', Modificado: 'Editado', Eliminado: 'Eliminado' } as const
+const NOMBRE_ACCION = { Creado: 'Creado', Modificado: 'Modificado', Eliminado: 'Eliminado' } as const
 const enlace = (e: Entrada) => e.tipo === 'Lote' ? `/control-calidad?tab=lotes&lote=${e.registro_id}` : `/no-conformidad?id=${e.registro_id}`
 
 const POR_PAGINA = 100
