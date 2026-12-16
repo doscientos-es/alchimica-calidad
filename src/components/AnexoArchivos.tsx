@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { Input } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { BUCKET_RECLAMACIONES, nombreVisible, type Adjuntos, type Archivo } from '../lib/anexos'
 
@@ -7,18 +6,14 @@ const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 
 const MAX = 20 * 1024 * 1024
 
 type Props = {
-    /** Título del anexo. Con onTitulo se puede editar (anexos añadidos). */
-    titulo: string; onTitulo?: (v: string) => void
+    titulo: string
     numero: number
     valor: Adjuntos; onChange: (a: Adjuntos) => void
     nota: string; onNota: (v: string) => void
-    /** Solo en los anexos añadidos: quitar el anexo entero. */
-    onQuitar?: () => void
-    errorTitulo?: string
 }
 
 /** Tarjeta de un anexo: título, nota y archivos (soltar o elegir, descargar y quitar). */
-export function AnexoArchivos({ titulo, onTitulo, numero, valor, onChange, nota, onNota, onQuitar, errorTitulo }: Props) {
+export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota }: Props) {
     const input = useRef<HTMLInputElement>(null)
     const [encima, setEncima] = useState(false)
     const [aviso, setAviso] = useState('')
@@ -49,18 +44,9 @@ export function AnexoArchivos({ titulo, onTitulo, numero, valor, onChange, nota,
             {/* Cabecera: número, título y nº de archivos */}
             <div className="flex items-center gap-2.5 border-b border-[#f4f4f5] px-3.5 py-2.5">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-semibold text-[#52525b]">{numero}</span>
-                {onTitulo
-                    ? <Input aria-label={`Título del anexo ${numero}`} placeholder="Nombre del anexo" value={titulo} onChange={e => onTitulo(e.target.value)}
-                        className={'h-8 min-w-0 flex-1 text-[13px] font-medium' + (errorTitulo ? ' border-[#e1251b]' : '')} />
-                    : <p className="min-w-0 flex-1 truncate text-[13px] font-medium">{titulo}</p>}
+                <p className="min-w-0 flex-1 truncate text-[13px] font-medium">{titulo}</p>
                 {total > 0 && <span className="shrink-0 rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{total} {total === 1 ? 'archivo' : 'archivos'}</span>}
-                {onQuitar && (
-                    <button type="button" aria-label={`Quitar anexo ${numero}`} title="Quitar anexo" onClick={onQuitar} className={quitar.replace('ml-auto ', '')}>
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>
-                    </button>
-                )}
             </div>
-            {errorTitulo && <p className="px-3.5 pt-2 text-xs text-[#e1251b]">{errorTitulo}</p>}
 
             <div className="flex flex-1 flex-col gap-2.5 p-3.5">
                 {total > 0 && (

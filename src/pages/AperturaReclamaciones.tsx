@@ -25,11 +25,7 @@ type Ficha = {
     gerencia_nombre: string | null; gerencia_fecha: string | null
     circuito: Record<string, Tramo>
     adjuntos: Record<AnexoClave, Adjuntos>
-    // Anexos añadidos (más allá de los 4 fijos) y los quitados, que se borran al guardar
-    extras: Extra[]
-    extrasQuitados: Extra[]
 }
-type Extra = { id: string | null; clave: string; titulo: string; nota: string; adjuntos: Adjuntos }
 
 // Anexos: carpeta en Storage, campo de referencia en la tabla y título
 type AnexoClave = 'ensayos' | 'albaran' | 'fotos' | 'abono'
@@ -56,7 +52,7 @@ const fichaVacia = (numero = ''): Ficha => ({
     anexo_ensayos: '', anexo_albaran: '', anexo_fotos: '', anexo_abono: '',
     coste_producto: '', detalle_producto: '', coste_portes: '', detalle_portes: '', coste_personal: '', detalle_personal: '',
     ventas_nombre: null, ventas_fecha: null, area_nombre: null, area_fecha: null, gerencia_nombre: null, gerencia_fecha: null,
-    circuito: {}, adjuntos: adjuntosFicha(), extras: [], extrasQuitados: [],
+    circuito: {}, adjuntos: adjuntosFicha(),
 })
 
 export function AperturaReclamaciones() {
@@ -102,7 +98,7 @@ export function AperturaReclamaciones() {
     const abrir = async (id: string) => {
         if (!supabase) return
         setError(''); setAviso('')
-        const { data, error } = await supabase.from('reclamaciones').select('*, reclamacion_circuito(*), reclamacion_anexos(*)').eq('id', id).single()
+        const { data, error } = await supabase.from('reclamaciones').select('*, reclamacion_circuito(*)').eq('id', id).single()
         if (error || !data) { setError(mensajeError(error)); setParams({}); return }
         if (params.get('id') !== id) setParams({ id })
         setErrores({})
@@ -115,13 +111,6 @@ export function AperturaReclamaciones() {
             const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${a.clave}`, { sortBy: { column: 'name', order: 'asc' } })
             adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}` }))
         }))
-        // Anexos añadidos, con sus archivos
-        const filasExtra = ((data.reclamacion_anexos ?? []) as { id: string; titulo: string; nota: string | null; orden: number }[]).sort((a, b) => a.orden - b.orden)
-        const extras: Extra[] = await Promise.all(filasExtra.map(async x => {
-            const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${x.id}`, { sortBy: { column: 'name', order: 'asc' } })
-            const existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${x.id}/${o.name}` }))
-            return { id: x.id, clave: x.id, titulo: x.titulo, nota: x.nota ?? '', adjuntos: { ...adjuntosVacios(), existentes } }
-        }))
         setFicha({
             id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
             lote: texto(data.lote), cantidad_afectada: texto(data.cantidad_afectada), motivo: texto(data.motivo), estado: data.estado, descripcion: texto(data.descripcion),
@@ -131,7 +120,7 @@ export function AperturaReclamaciones() {
             coste_personal: Number(data.coste_personal) ? String(data.coste_personal) : '', detalle_personal: texto(data.detalle_personal),
             ventas_nombre: data.ventas_nombre, ventas_fecha: data.ventas_fecha, area_nombre: data.area_nombre, area_fecha: data.area_fecha,
             gerencia_nombre: data.gerencia_nombre, gerencia_fecha: data.gerencia_fecha,
-            circuito, adjuntos, extras, extrasQuitados: [],
+            circuito, adjuntos,
         })
     }
 
@@ -237,22 +226,6 @@ export function AperturaReclamaciones() {
         }
         for (const a of ANEXOS) await archivos(`${id}/${a.clave}`, ficha.adjuntos[a.clave], a.titulo)
 
-        // Anexos añadidos: los quitados se borran (fila y archivos); el resto se crea o actualiza en su orden
-        const quitados = ficha.extrasQuitados.filter(x => x.id)
-        if (quitados.length) {
-            await supabase.from('reclamacion_anexos').delete().in('id', quitados.map(x => x.id!))
-            const rutas = quitados.flatMap(x => x.adjuntos.existentes.map(a => a.ruta))
-            if (rutas.length) await almacen.remove(rutas)
-        }
-        for (const [i, x] of ficha.extras.entries()) {
-            const fila = { titulo: x.titulo.trim() || `Anexo ${ANEXOS.length + i + 1}`, nota: vacioANull(x.nota), orden: i }
-            const r = x.id
-                ? await supabase.from('reclamacion_anexos').update(fila).eq('id', x.id).select('id').single()
-                : await supabase.from('reclamacion_anexos').insert({ ...fila, reclamacion_id: id }).select('id').single()
-            if (r.error || !r.data) { fallos.push(`anexo «${fila.titulo}» (${mensajeError(r.error)})`); continue }
-            await archivos(`${id}/${r.data.id}`, x.adjuntos, fila.titulo)
-        }
-
         setGuardando(false)
         const num = ficha.numero
         if (fallos.length) {
@@ -273,7 +246,7 @@ export function AperturaReclamaciones() {
         setConfirmarBorrado(false)
         if (error) { setError(mensajeError(error)); return }
         // Se borran también sus archivos adjuntos
-        const rutas = [...ANEXOS.flatMap(a => ficha.adjuntos[a.clave].existentes), ...[...ficha.extras, ...ficha.extrasQuitados].flatMap(x => x.adjuntos.existentes)].map(x => x.ruta)
+        const rutas = ANEXOS.flatMap(a => ficha.adjuntos[a.clave].existentes.map(x => x.ruta))
         if (rutas.length) await supabase.storage.from(BUCKET_RECLAMACIONES).remove(rutas)
         volver()
         await cargarLista()
@@ -478,14 +451,6 @@ export function AperturaReclamaciones() {
                                         onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })}
                                         nota={ficha[a.campo]} onNota={campo(a.campo)} />
                                 ))}
-                                {ficha.extras.map((x, i) => {
-                                    const cambiar = (c: Partial<Extra>) => setFicha(f => f && { ...f, extras: f.extras.map(e => (e.clave === x.clave ? { ...e, ...c } : e)) })
-                                    return (
-                                        <AnexoArchivos key={x.clave} numero={ANEXOS.length + i + 1} titulo={x.titulo} onTitulo={v => cambiar({ titulo: v })}
-                                            valor={x.adjuntos} onChange={v => cambiar({ adjuntos: v })} nota={x.nota} onNota={v => cambiar({ nota: v })}
-                                            onQuitar={() => setFicha(f => f && { ...f, extras: f.extras.filter(e => e.clave !== x.clave), extrasQuitados: [...f.extrasQuitados, x] })} />
-                                    )
-                                })}
                             </div>
                         </section>
 
