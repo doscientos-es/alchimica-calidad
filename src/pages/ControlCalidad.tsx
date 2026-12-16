@@ -442,7 +442,7 @@ export function ControlCalidad() {
 
                 {/* ---------- HISTORIAL ---------- */}
                 {tab === 'historial' && (
-                    <HistorialCalidad lote={loteUrl ? { id: loteUrl, numero: db?.batches.find(b => b.id === loteUrl)?.number ?? '…' } : null}
+                    <HistorialCalidad lote={loteUrl ? { id: loteUrl } : null}
                         onQuitarLote={() => setParams({ tab: 'historial' })} />
                 )}
 
