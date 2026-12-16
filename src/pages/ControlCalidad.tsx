@@ -433,7 +433,11 @@ export function ControlCalidad() {
                     <button type="button" className={pestaña('inicio')} onClick={() => setTab('inicio')}>Resumen</button>
                     <button type="button" className={pestaña('productos')} onClick={() => setTab('productos')}><span className="sm:hidden">Productos</span><span className="hidden sm:inline">Productos y especificaciones</span></button>
                     <button type="button" className={pestaña('lotes')} onClick={() => setTab('lotes')}><span className="sm:hidden">Lotes</span><span className="hidden sm:inline">Lotes y ensayos</span></button>
-                    <button type="button" className={pestaña('historial')} onClick={() => setTab('historial')}>Historial</button>
+                    <button type="button" className={pestaña('historial')} onClick={() => {
+                        // Con un lote abierto, el historial se abre filtrado por ese lote
+                        if (fichaLote && editBatch && editBatch !== 'new') { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'historial', lote: editBatch }) }
+                        else setTab('historial')
+                    }}>Historial</button>
                 </nav>
 
                 {/* ---------- HISTORIAL ---------- */}
