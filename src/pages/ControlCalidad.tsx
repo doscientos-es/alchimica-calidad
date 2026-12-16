@@ -415,13 +415,6 @@ export function ControlCalidad() {
                     <div className="flex flex-wrap items-center gap-3">
                         <h1 className="text-lg font-semibold tracking-tight">{fichaProducto ? (editProduct === 'new' ? 'Nuevo producto' : productDraft?.name || 'Producto') : (editBatch === 'new' ? 'Nuevo lote' : 'Lote ' + (savedBatch?.number ?? ''))}</h1>
                         {fichaLote && batchDraft && <span className={claseEstado(batchDraft.decision || 'Pendiente')}>{batchDraft.decision || 'Pendiente'}</span>}
-                        {fichaLote && editBatch && editBatch !== 'new' && (
-                            <button type="button" className={btnSecundario + ' ml-auto'}
-                                onClick={() => { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'historial', lote: editBatch }) }}>
-                                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></svg>
-                                Historial
-                            </button>
-                        )}
                     </div>
                 </div>
             ) : (
@@ -438,6 +431,13 @@ export function ControlCalidad() {
                         if (fichaLote && editBatch && editBatch !== 'new') { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'historial', lote: editBatch }) }
                         else setTab('historial')
                     }}>Historial</button>
+                    {fichaLote && editBatch && editBatch !== 'new' && (
+                        <button type="button" className={btnSecundario + ' mb-2 ml-auto self-center max-sm:hidden'}
+                            onClick={() => { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'historial', lote: editBatch }) }}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></svg>
+                            Historial del lote
+                        </button>
+                    )}
                 </nav>
 
                 {/* ---------- HISTORIAL ---------- */}
