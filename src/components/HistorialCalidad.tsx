@@ -52,7 +52,28 @@ function inicioPeriodo(periodo: string) {
 }
 
 /** Historial de cambios de lotes y no conformidades, lo más reciente arriba. */
-export function HistorialCalidad() {
+export function HistorialCalidad({ producto, onQuitarProducto }: {
+    /** Si se indica, solo se ven los lotes del producto y sus no conformidades. */
+    producto: { id: string; nombre: string } | null
+    onQuitarProducto: () => void
+}) {
+    // Lotes y no conformidades del producto (ids) para el filtro por producto
+    const [delProducto, setDelProducto] = useState<{ id: string; ids: Set<string> } | null>(null)
+    const productoId = producto?.id ?? null
+    useEffect(() => {
+        if (!supabase || !productoId) return
+        let vivo = true
+        ;(async () => {
+            const { data: lotes } = await supabase!.from('lotes').select('id').eq('producto_id', productoId)
+            const loteIds = (lotes ?? []).map(l => l.id as string)
+            const { data: ncs } = await supabase!.from('no_conformidades').select('id')
+                .or(`producto_id.eq.${productoId}${loteIds.length ? `,lote_id.in.(${loteIds.join(',')})` : ''}`)
+            if (vivo) setDelProducto({ id: productoId, ids: new Set([...loteIds, ...(ncs ?? []).map(n => n.id as string)]) })
+        })()
+        return () => { vivo = false }
+    }, [productoId])
+    const idsProducto = productoId && delProducto?.id === productoId ? delProducto.ids : null
+
     const [entradas, setEntradas] = useState<Entrada[] | null>(null)
     const [error, setError] = useState('')
     const [texto, setTexto] = useState('')
@@ -73,7 +94,8 @@ export function HistorialCalidad() {
 
     // Opciones del filtro: todos los lotes, todas las NC y cada lote o NC con historial
     const registros = new Map<string, Opcion>()
-    for (const e of entradas ?? []) {
+    const delFiltroProducto = (e: Entrada) => !productoId || !!idsProducto?.has(e.registro_id)
+    for (const e of (entradas ?? []).filter(delFiltroProducto)) {
         const id = `${e.tipo}|${e.registro_id}`
         if (!registros.has(id)) registros.set(id, { id, label: `${e.tipo === 'Lote' ? 'Lote' : 'NC'} ${e.referencia ?? '—'}`, detalle: e.accion === 'Eliminado' ? 'Eliminado' : undefined })
     }
@@ -85,13 +107,14 @@ export function HistorialCalidad() {
     const opcionesVisibles = !q || opcionElegida?.label.toLowerCase() === q ? opciones : opciones.filter(o => o.label.toLowerCase().includes(q))
     const usuarios = [...new Set((entradas ?? []).map(e => e.usuario || 'Sistema'))].sort((a, b) => a.localeCompare(b, 'es'))
 
-    const hayFiltros = !!texto || tipo !== TODOS || accion !== TODOS || usuario !== TODOS || periodo !== TODOS
-    const limpiar = () => { setTexto(''); setElegido(null); setTipo(TODOS); setAccion(TODOS); setUsuario(TODOS); setPeriodo(TODOS); setMostrar(POR_PAGINA) }
+    const hayFiltros = !!texto || tipo !== TODOS || accion !== TODOS || usuario !== TODOS || periodo !== TODOS || !!productoId
+    const limpiar = () => { setTexto(''); setElegido(null); setTipo(TODOS); setAccion(TODOS); setUsuario(TODOS); setPeriodo(TODOS); setMostrar(POR_PAGINA); if (productoId) onQuitarProducto() }
     const filtro = <T,>(set: (v: T) => void) => (v: T) => { set(v); setMostrar(POR_PAGINA) }
 
     // Filtros de los desplegables; después, la opción elegida o el texto escrito en cualquier parte de la entrada
     const desde = inicioPeriodo(periodo)
     const visibles = (entradas ?? []).filter(e => {
+        if (!delFiltroProducto(e)) return false
         if (tipo !== TODOS && e.tipo !== tipo) return false
         if (accion !== TODOS && e.accion !== accion) return false
         if (usuario !== TODOS && (e.usuario || 'Sistema') !== usuario) return false
@@ -137,12 +160,26 @@ export function HistorialCalidad() {
                     </button>
                 )}
             </div>
+            {producto && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-[#e4e4e7] px-5 py-2.5 text-[13px]">
+                    <span className="text-[#71717a]">Producto:</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#111111] py-0.5 pr-1 pl-2.5 text-xs font-medium text-white">
+                        {producto.nombre}
+                        <button type="button" aria-label={`Quitar filtro del producto ${producto.nombre}`} onClick={onQuitarProducto}
+                            className="flex size-4 cursor-pointer items-center justify-center rounded-full hover:bg-white/20">
+                            <svg className="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                        </button>
+                    </span>
+                    <span className="text-xs text-[#71717a]">sus lotes y las no conformidades ligadas</span>
+                    <Link to={`/control-calidad?tab=productos&producto=${producto.id}`} className="ml-auto text-xs font-medium text-[#52525b] hover:text-[#111111] hover:underline">Volver al producto</Link>
+                </div>
+            )}
 
             {error && <p className="border-b border-[#f4f4f5] bg-[#fde9e8] px-5 py-2.5 text-sm text-[#b42318]">{error}</p>}
-            {!entradas && <div className="space-y-2 p-5" aria-label="Cargando historial">{[0, 1, 2].map(i => <div key={i} className="h-14 animate-pulse rounded-md bg-[#f4f4f5]" />)}</div>}
-            {entradas && !visibles.length && <p className="px-5 py-10 text-center text-sm text-[#71717a]">{entradas.length ? 'Ningún cambio coincide con el filtro.' : 'Todavía no hay cambios registrados.'}</p>}
+            {(!entradas || (productoId && !idsProducto)) && <div className="space-y-2 p-5" aria-label="Cargando historial">{[0, 1, 2].map(i => <div key={i} className="h-14 animate-pulse rounded-md bg-[#f4f4f5]" />)}</div>}
+            {entradas && (!productoId || idsProducto) && !visibles.length && <p className="px-5 py-10 text-center text-sm text-[#71717a]">{entradas.length ? 'Ningún cambio coincide con el filtro.' : 'Todavía no hay cambios registrados.'}</p>}
 
-            {pagina.length > 0 && (
+            {pagina.length > 0 && (!productoId || idsProducto) && (
                     <ol>
                         {pagina.map(e => (
                             <li key={e.id} className="flex gap-4 border-b border-[#f4f4f5] px-5 py-3.5 last:border-b-0">
