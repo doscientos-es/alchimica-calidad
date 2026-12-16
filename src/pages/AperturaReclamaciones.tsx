@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
@@ -8,7 +8,8 @@ import { Segmentado } from '../components/Segmentado'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
-type Tramo = { fecha_envio: string; fecha_respuesta: string }
+type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
+const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
 type Ficha = {
     id: string | null
     numero: string; fecha_recepcion: string; cliente: string; producto: string; lote: string; cantidad_afectada: string
@@ -87,7 +88,7 @@ export function AperturaReclamaciones() {
         if (params.get('id') !== id) setParams({ id })
         setErrores({})
         const circuito: Record<string, Tramo> = {}
-        for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '' }
+        for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '', notas: t.notas ?? '' }
         const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
         setFicha({
             id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
@@ -136,8 +137,24 @@ export function AperturaReclamaciones() {
         setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
         return () => setFichaAbierta(null)
     }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
+    // Al poner cualquier fecha del circuito, una reclamación Abierta pasa sola a En curso
     const tramo = (codigo: string, k: keyof Tramo, v: string) =>
-        setFicha(f => f && { ...f, circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? { fecha_envio: '', fecha_respuesta: '' }), [k]: v } } })
+        setFicha(f => f && {
+            ...f,
+            estado: k !== 'notas' && v && f.estado === 'Abierta' ? 'En curso' : f.estado,
+            circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? tramoVacio()), [k]: v } },
+        })
+    // Filas del circuito con el cuadro de notas abierto (las que ya tienen nota se ven siempre)
+    const [notasAbiertas, setNotasAbiertas] = useState<string[]>([])
+    const verNotas = (codigo: string) => !!ficha?.circuito[codigo]?.notas || notasAbiertas.includes(codigo)
+    const botonNotas = (codigo: string) => (
+        <button type="button" onClick={() => setNotasAbiertas(a => a.includes(codigo) ? a.filter(c => c !== codigo) : [...a, codigo])}
+            disabled={!!ficha?.circuito[codigo]?.notas}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-[#71717a] transition hover:bg-[#f4f4f5] hover:text-[#111111] disabled:cursor-default disabled:hover:bg-transparent">
+            <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+            {ficha?.circuito[codigo]?.notas ? 'Nota' : verNotas(codigo) ? 'Ocultar' : 'Añadir nota'}
+        </button>
+    )
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
 
     const guardar = async () => {
@@ -169,13 +186,13 @@ export function AperturaReclamaciones() {
         if (res.error || !res.data) { setGuardando(false); setError(mensajeError(res.error)); return }
         const id = res.data.id as string
 
-        // Circuito: se guardan los tramos con alguna fecha y se borran los vacíos
-        const conDatos = CIRCUITO.filter(c => ficha.circuito[c.codigo]?.fecha_envio || ficha.circuito[c.codigo]?.fecha_respuesta)
+        // Circuito: se guardan los tramos con alguna fecha o nota y se borran los vacíos
+        const conDatos = CIRCUITO.filter(c => ficha.circuito[c.codigo]?.fecha_envio || ficha.circuito[c.codigo]?.fecha_respuesta || ficha.circuito[c.codigo]?.notas.trim())
         const sinDatos = CIRCUITO.filter(c => !conDatos.includes(c)).map(c => c.codigo)
         if (conDatos.length) {
             const { error } = await supabase.from('reclamacion_circuito').upsert(conDatos.map(c => {
                 const t = ficha.circuito[c.codigo]
-                return { reclamacion_id: id, codigo: c.codigo, destino: c.destino, fecha_envio: vacioANull(t.fecha_envio), fecha_respuesta: vacioANull(t.fecha_respuesta), dias: diasEntre(t.fecha_envio, t.fecha_respuesta) }
+                return { reclamacion_id: id, codigo: c.codigo, destino: c.destino, fecha_envio: vacioANull(t.fecha_envio), fecha_respuesta: vacioANull(t.fecha_respuesta), dias: diasEntre(t.fecha_envio, t.fecha_respuesta), notas: vacioANull(t.notas) }
             }), { onConflict: 'reclamacion_id,codigo' })
             if (error) { setGuardando(false); setError(mensajeError(error)); return }
         }
@@ -332,7 +349,7 @@ export function AperturaReclamaciones() {
                             {/* Móvil: un bloque por departamento */}
                             <ul className="divide-y divide-[#f4f4f5] sm:hidden">
                                 {CIRCUITO.map(c => {
-                                    const t = ficha.circuito[c.codigo] ?? { fecha_envio: '', fecha_respuesta: '' }
+                                    const t = ficha.circuito[c.codigo] ?? tramoVacio()
                                     const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
                                     return (
                                         <li key={c.codigo} className="px-4 py-4">
@@ -351,6 +368,8 @@ export function AperturaReclamaciones() {
                                                 </label>
                                             </div>
                                             {dias !== null && dias !== undefined && <p className="mt-2 text-xs text-[#71717a]">Resuelto en <span className="font-semibold text-[#111111] tabular-nums">{dias} {dias === 1 ? 'día' : 'días'}</span></p>}
+                                            <div className="mt-2">{botonNotas(c.codigo)}</div>
+                                            {verNotas(c.codigo) && <TextareaField label={`Notas · ${c.destino}`} className="mt-2" rows={2} placeholder={`Notas de ${c.destino}…`} value={t.notas} onChange={v => tramo(c.codigo, 'notas', v)} />}
                                         </li>
                                     )
                                 })}
@@ -358,21 +377,32 @@ export function AperturaReclamaciones() {
                             <div className="overflow-x-auto max-sm:hidden">
                                 <table className="w-full min-w-[760px] text-left text-[13px]">
                                     <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th></tr>
+                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th><th className="px-5 py-2.5"><span className="sr-only">Notas</span></th></tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                         {CIRCUITO.map(c => {
-                                            const t = ficha.circuito[c.codigo] ?? { fecha_envio: '', fecha_respuesta: '' }
+                                            const t = ficha.circuito[c.codigo] ?? tramoVacio()
                                             const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
                                             return (
-                                                <tr key={c.codigo}>
-                                                    <td className="font-semibold">{c.codigo}</td>
-                                                    <td>{c.tipologia}</td>
-                                                    <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
-                                                    <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
-                                                    <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
-                                                    <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
-                                                </tr>
+                                                <Fragment key={c.codigo}>
+                                                    <tr>
+                                                        <td className="font-semibold">{c.codigo}</td>
+                                                        <td>{c.tipologia}</td>
+                                                        <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
+                                                        <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
+                                                        <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
+                                                        <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
+                                                        <td className="text-right whitespace-nowrap">{botonNotas(c.codigo)}</td>
+                                                    </tr>
+                                                    {verNotas(c.codigo) && (
+                                                        <tr className="border-t-0!">
+                                                            <td />
+                                                            <td colSpan={6} className="pt-0!">
+                                                                <TextareaField label={`Notas · ${c.destino}`} rows={2} placeholder={`Notas de ${c.destino}…`} value={t.notas} onChange={v => tramo(c.codigo, 'notas', v)} />
+                                                            </td>
+                                                        </tr>
+                                                    )}
+                                                </Fragment>
                                             )
                                         })}
                                     </tbody>
