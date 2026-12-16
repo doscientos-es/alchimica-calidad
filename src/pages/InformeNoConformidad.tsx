@@ -186,11 +186,28 @@ export function InformeNoConformidad() {
             })))
             if (error) { setGuardando(false); setError(mensajeError(error)); return }
         }
+
+        // NC de un lote con al menos una conformidad (área o Calidad): el lote pasa a Aprobado
+        let loteAprobado = ''
+        const loteId = ficha.vinculo?.loteId
+        if (loteId && (ficha.area_fecha || ficha.calidad_fecha)) {
+            const { data: lote } = await supabase.from('lotes').select('numero, decision, observaciones').eq('id', loteId).single()
+            if (lote && lote.decision !== 'Aprobado') {
+                const nota = `Aprobado por conformidad de la no conformidad ${ficha.numero.trim()} (${fechaCorta(hoy())}).`
+                const { error } = await supabase.from('lotes').update({
+                    decision: 'Aprobado', responsable: vacioANull(perfil?.nombre), fecha_revision: hoy(),
+                    observaciones: lote.observaciones ? `${lote.observaciones}\n${nota}` : nota,
+                }).eq('id', loteId)
+                if (error) { setGuardando(false); setError('No conformidad guardada, pero no se ha podido aprobar el lote: ' + mensajeError(error)); return }
+                loteAprobado = lote.numero
+            }
+        }
+
         setGuardando(false)
         const num = ficha.numero
         volver()
         await cargarLista()
-        setAviso(`No conformidad ${num} guardada correctamente.`)
+        setAviso(loteAprobado ? `No conformidad ${num} guardada. El lote ${loteAprobado} pasa a Aprobado.` : `No conformidad ${num} guardada correctamente.`)
     }
 
     const eliminar = async () => {
