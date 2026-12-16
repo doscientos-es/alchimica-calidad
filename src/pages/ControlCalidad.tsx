@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
-import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
+import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
 
 type Test = { id: string; name: string; unit: string; min: string; max: string; method: string }
@@ -22,7 +22,9 @@ type Batch = {
     reviewDate: string
     notes: string
 }
-type Db = { products: Product[]; batches: Batch[] }
+// No conformidad abierta a partir de un lote rechazado o bloqueado
+type NcLote = { id: string; numero: string; loteId: string }
+type Db = { products: Product[]; batches: Batch[]; ncs: NcLote[] }
 type Tab = 'inicio' | 'productos' | 'lotes'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
 
@@ -31,12 +33,13 @@ const numeroONull = (v: string) => (v.trim() === '' ? null : Number(v))
 
 /** Lee de Supabase productos, especificaciones, lotes y resultados, y los junta en una estructura cómoda. */
 async function leerDb(): Promise<{ db: Db; error: string }> {
-    if (!supabase) return { db: { products: [], batches: [] }, error: 'Falta la configuración de Supabase.' }
-    const [p, e, l, r] = await Promise.all([
+    if (!supabase) return { db: { products: [], batches: [], ncs: [] }, error: 'Falta la configuración de Supabase.' }
+    const [p, e, l, r, nc] = await Promise.all([
         supabase.from('productos').select('*').order('nombre'),
         supabase.from('especificaciones').select('*').order('orden'),
         supabase.from('lotes').select('*').order('created_at', { ascending: false }),
         supabase.from('resultados_ensayo').select('*'),
+        supabase.from('no_conformidades').select('id, numero, lote_id').not('lote_id', 'is', null).order('created_at'),
     ])
     const fallo = p.error ?? e.error ?? l.error ?? r.error
     const products: Product[] = (p.data ?? []).map(x => ({
@@ -58,7 +61,8 @@ async function leerDb(): Promise<{ db: Db; error: string }> {
             notes: texto(x.observaciones),
         }
     })
-    return { db: { products, batches }, error: fallo ? mensajeError(fallo) : '' }
+    const ncs: NcLote[] = (nc.data ?? []).map(x => ({ id: x.id, numero: x.numero, loteId: x.lote_id }))
+    return { db: { products, batches, ncs }, error: fallo ? mensajeError(fallo) : '' }
 }
 
 export function ControlCalidad() {
@@ -303,11 +307,39 @@ export function ControlCalidad() {
         }
         if (vacios.length) await supabase.from('resultados_ensayo').delete().eq('lote_id', loteId).in('especificacion_id', vacios)
 
+        // Rechazado o Bloqueado: se abre una no conformidad ligada al lote y a su producto (solo una por lote)
+        let ncNueva = ''
+        if (batchDraft.decision === 'Rechazado' || batchDraft.decision === 'Bloqueado') {
+            const fallo = (e: Parameters<typeof mensajeError>[0]) => { setGuardando(false); setError('Lote guardado, pero no se ha podido abrir la no conformidad: ' + mensajeError(e)) }
+            const { data: existentes, error: errNc } = await supabase.from('no_conformidades').select('id').eq('lote_id', loteId).limit(1)
+            if (errNc) { fallo(errNc); return }
+            if (!existentes?.length) {
+                const prod = product(batchDraft.productId)
+                const fallidos = tests.filter(t => testState(t, batchDraft.results[t.id] ?? '') === 'No conforme' && testState(t, batchDraft.rechecks[t.id] ?? '') !== 'Conforme')
+                    .map(t => `${t.name}: ${batchDraft.results[t.id]}${t.unit ? ' ' + t.unit : ''} (límites ${t.min || '—'} – ${t.max || '—'})`)
+                const descripcion = [
+                    `Lote ${number} de ${prod?.name ?? 'producto'}${prod?.code ? ' (' + prod.code + ')' : ''} ${batchDraft.decision.toLowerCase()} en control de calidad.`,
+                    fallidos.length ? 'Ensayos no conformes:\n- ' + fallidos.join('\n- ') : '',
+                    batchDraft.notes.trim() ? 'Observaciones del lote: ' + batchDraft.notes.trim() : '',
+                ].filter(Boolean).join('\n\n')
+                const numeroNc = await siguienteNumero('no_conformidades', 'numero', 'NC')
+                const { error: errIns } = await supabase.from('no_conformidades').insert({
+                    numero: numeroNc, fecha_apertura: hoy(), area: 'Laboratorio / Calidad', origen: 'Autocontrol interno',
+                    descripcion, lote_id: loteId, producto_id: batchDraft.productId,
+                })
+                if (errIns) { fallo(errIns); return }
+                ncNueva = numeroNc
+            } else {
+                // Si se ha cambiado el producto del lote, la NC sigue al producto correcto
+                await supabase.from('no_conformidades').update({ producto_id: batchDraft.productId }).eq('lote_id', loteId)
+            }
+        }
+
         setGuardando(false)
         const num = batchDraft.number.trim()
         closeBatch()
         await recargar()
-        setAviso(`Lote ${num} guardado correctamente.`)
+        setAviso(ncNueva ? `Lote ${num} guardado. Se ha abierto la no conformidad ${ncNueva}.` : `Lote ${num} guardado correctamente.`)
     }
 
     const eliminar = async () => {
@@ -774,6 +806,19 @@ export function ControlCalidad() {
                                 <p className="mt-4 text-xs text-[#71717a]">Si el ensayo inicial es no conforme, se habilita su repetición. Se conservan ambos resultados. Una repetición conforme exige revisión y justificación antes de liberar el lote.</p>
 
                                 <h3 className="mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
+                                {(() => {
+                                    const ncsLote = db?.ncs.filter(n => n.loteId === batchDraft.id) ?? []
+                                    if (ncsLote.length) return (
+                                        <p className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-[#f5c2bf] bg-[#fde9e8] px-3 py-2 text-sm text-[#b4231a]">
+                                            No conformidad de este lote:
+                                            {ncsLote.map(n => <Link key={n.id} to={`/no-conformidad?id=${n.id}`} className="font-semibold underline">{n.numero}</Link>)}
+                                        </p>
+                                    )
+                                    if (batchDraft.decision === 'Rechazado' || batchDraft.decision === 'Bloqueado') return (
+                                        <p className="mb-4 rounded-md border border-[#f5c2bf] bg-[#fde9e8] px-3 py-2 text-sm text-[#b4231a]">Al guardar se abrirá automáticamente una no conformidad ligada a este lote y su producto.</p>
+                                    )
+                                    return null
+                                })()}
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
                                     <div className="sm:hidden"><Segmentado label="Decisión" opciones={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d, label: d }))} valor={batchDraft.decision} onChange={cambiarDecision} /></div>
                                     <SelectField className="max-sm:hidden" label="Decisión" items={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d }))} getItemKey={d => d.id} getItemLabel={d => d.id}

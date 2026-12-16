@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
@@ -10,7 +10,10 @@ import { EnCabeceraSolo } from '../components/EnCabecera'
 type Fila = {
     id: string; numero: string; fecha_apertura: string | null; area: string | null; origen: string | null
     eficaz: boolean | null; calidad_fecha: string | null; reclamaciones: { numero: string } | null; acciones_correctoras: { count: number }[]
+    lotes: { numero: string } | null; productos: { nombre: string } | null
 }
+// Lote y producto de los que procede la NC (si se abrió al rechazar o bloquear un lote)
+type Origen = { loteId: string | null; lote: string | null; producto: string | null }
 type Accion = { descripcion: string; responsable: string; fecha_limite: string }
 type Ficha = {
     id: string | null
@@ -18,6 +21,7 @@ type Ficha = {
     acciones: Accion[]
     fecha_verificacion: string; eficaz: boolean | null; evidencias: string
     area_nombre: string | null; area_fecha: string | null; calidad_nombre: string | null; calidad_fecha: string | null
+    vinculo: Origen | null
 }
 
 const AREAS = ['Fabricación / Planta', 'Laboratorio / Calidad', 'Logística / Almacén', 'Compras / Proveedores', 'I+D / Diseño']
@@ -27,7 +31,7 @@ const accionVacia = (): Accion => ({ descripcion: '', responsable: '', fecha_lim
 const fichaVacia = (numero = ''): Ficha => ({
     id: null, numero, fecha_apertura: hoy(), area: AREAS[0], reclamacion_id: '', origen: '', descripcion: '', causa_raiz: '',
     acciones: [accionVacia()], fecha_verificacion: '', eficaz: null, evidencias: '',
-    area_nombre: null, area_fecha: null, calidad_nombre: null, calidad_fecha: null,
+    area_nombre: null, area_fecha: null, calidad_nombre: null, calidad_fecha: null, vinculo: null,
 })
 
 /** Abierta → con acciones: En seguimiento → eficaz y conformidad de Calidad: Cerrada */
@@ -51,7 +55,7 @@ export function InformeNoConformidad() {
 
     const consultaLista = () => supabase!
         .from('no_conformidades')
-        .select('id, numero, fecha_apertura, area, origen, eficaz, calidad_fecha, reclamaciones(numero), acciones_correctoras(count)')
+        .select('id, numero, fecha_apertura, area, origen, eficaz, calidad_fecha, reclamaciones(numero), acciones_correctoras(count), lotes(numero), productos(nombre)')
         .order('created_at', { ascending: false })
 
     const cargarLista = async () => {
@@ -80,7 +84,7 @@ export function InformeNoConformidad() {
     const abrir = async (id: string) => {
         if (!supabase) return
         setError(''); setAviso('')
-        const { data, error } = await supabase.from('no_conformidades').select('*, acciones_correctoras(*)').eq('id', id).single()
+        const { data, error } = await supabase.from('no_conformidades').select('*, acciones_correctoras(*), lotes(numero), productos(nombre, codigo)').eq('id', id).single()
         if (error || !data) { setError(mensajeError(error)); setParams({}); return }
         if (params.get('id') !== id) setParams({ id })
         setErrores({})
@@ -94,6 +98,10 @@ export function InformeNoConformidad() {
             acciones: acciones.length ? acciones : [accionVacia()],
             fecha_verificacion: texto(data.fecha_verificacion), eficaz: data.eficaz, evidencias: texto(data.evidencias),
             area_nombre: data.area_nombre, area_fecha: data.area_fecha, calidad_nombre: data.calidad_nombre, calidad_fecha: data.calidad_fecha,
+            vinculo: data.lote_id || data.producto_id ? {
+                loteId: data.lote_id, lote: data.lotes?.numero ?? null,
+                producto: data.productos ? data.productos.nombre + (data.productos.codigo ? ` (${data.productos.codigo})` : '') : null,
+            } : null,
         })
     }
 
@@ -167,7 +175,7 @@ export function InformeNoConformidad() {
         setAviso('No conformidad eliminada.')
     }
 
-    const visibles = (filas ?? []).filter(f => [f.numero, f.area, f.origen, f.reclamaciones?.numero].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    const visibles = (filas ?? []).filter(f => [f.numero, f.area, f.origen, f.reclamaciones?.numero, f.lotes?.numero, f.productos?.nombre].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
     const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
@@ -203,7 +211,7 @@ export function InformeNoConformidad() {
                         <div className="overflow-x-auto">
                             <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                    <tr><th className="px-5 py-2.5">Código</th><th className="px-5 py-2.5">Apertura</th><th className="px-5 py-2.5">Área</th><th className="px-5 py-2.5">Origen</th><th className="px-5 py-2.5">Reclamación</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5"></th></tr>
+                                    <tr><th className="px-5 py-2.5">Código</th><th className="px-5 py-2.5">Apertura</th><th className="px-5 py-2.5">Área</th><th className="px-5 py-2.5">Origen</th><th className="px-5 py-2.5">Reclamación / lote</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                     {filas === null ? (
@@ -218,7 +226,7 @@ export function InformeNoConformidad() {
                                                 <td data-m="meta">{fechaCorta(f.fecha_apertura)}</td>
                                                 <td data-m="meta">{f.area || '—'}</td>
                                                 <td data-m="meta">{f.origen || '—'}</td>
-                                                <td data-m="meta">{f.reclamaciones?.numero || '—'}</td>
+                                                <td data-m="meta">{f.reclamaciones?.numero || (f.lotes ? `Lote ${f.lotes.numero}${f.productos ? ' · ' + f.productos.nombre : ''}` : f.productos?.nombre) || '—'}</td>
                                                 <td data-m="estado"><span className={claseEstado(estado)}>{estado}</span></td>
                                                 <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                             </tr>
@@ -271,6 +279,17 @@ export function InformeNoConformidad() {
                         <section className={tarjeta}>
                             <div className={cabecera}><span className={numero}>1</span><h2 className="text-[13px] font-semibold">Identificación y origen del hallazgo</h2></div>
                             <div className="space-y-6 p-5">
+                                {ficha.vinculo && (
+                                    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md border border-[#e4e4e7] bg-[#fafafa] px-4 py-3 text-[13px]">
+                                        <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase">Procede de control de calidad</span>
+                                        <span><span className="text-[#71717a]">Producto:</span> <span className="font-medium">{ficha.vinculo.producto ?? 'Producto eliminado'}</span></span>
+                                        <span><span className="text-[#71717a]">Lote:</span>{' '}
+                                            {ficha.vinculo.loteId
+                                                ? <Link to={`/control-calidad?tab=lotes&lote=${ficha.vinculo.loteId}`} className="font-medium text-[#e1251b] underline print:text-inherit print:no-underline">{ficha.vinculo.lote}</Link>
+                                                : <span className="font-medium">Lote eliminado</span>}
+                                        </span>
+                                    </div>
+                                )}
                                 <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
                                     <TextField label="Nº Código interno NC" placeholder="NC-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                     <TextField label="Fecha de apertura" type="date" value={ficha.fecha_apertura} onChange={campo('fecha_apertura')} />
