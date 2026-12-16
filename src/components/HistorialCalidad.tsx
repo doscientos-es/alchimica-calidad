@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AutocompleteCombobox } from '@doscientos/ui'
+import { AutocompleteCombobox, SelectField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { fechaCorta, mensajeError } from '../lib/datos'
 
@@ -37,6 +37,19 @@ const NOMBRE_ACCION = { Creado: 'Creado', Modificado: 'Modificado', Eliminado: '
 const enlace = (e: Entrada) => e.tipo === 'Lote' ? `/control-calidad?tab=lotes&lote=${e.registro_id}` : `/no-conformidad?id=${e.registro_id}`
 
 const POR_PAGINA = 100
+const TODOS = '*'
+const OPCIONES_TIPO = [{ id: TODOS, label: 'Todos' }, { id: 'Lote', label: 'Lotes' }, { id: 'No conformidad', label: 'No conformidades' }]
+const OPCIONES_ACCION = [{ id: TODOS, label: 'Todas' }, { id: 'Creado', label: 'Creado' }, { id: 'Modificado', label: 'Modificado' }, { id: 'Eliminado', label: 'Eliminado' }]
+const OPCIONES_PERIODO = [{ id: TODOS, label: 'Todo' }, { id: 'hoy', label: 'Hoy' }, { id: '7', label: 'Últimos 7 días' }, { id: '30', label: 'Últimos 30 días' }, { id: 'anio', label: 'Este año' }]
+const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** Primer día (AAAA-MM-DD) del periodo elegido, o '' si es "Todo". */
+function inicioPeriodo(periodo: string) {
+    if (periodo === TODOS) return ''
+    const d = new Date()
+    if (periodo === 'anio') return `${d.getFullYear()}-01-01`
+    d.setDate(d.getDate() - (periodo === 'hoy' ? 0 : periodo === '7' ? 6 : 29))
+    return diaLocal(d)
+}
 
 /** Historial de cambios de lotes y no conformidades, lo más reciente arriba. */
 export function HistorialCalidad() {
@@ -45,6 +58,10 @@ export function HistorialCalidad() {
     const [texto, setTexto] = useState('')
     const [elegido, setElegido] = useState<string | null>(null)
     const [mostrar, setMostrar] = useState(POR_PAGINA)
+    const [tipo, setTipo] = useState<string>(TODOS)
+    const [accion, setAccion] = useState<string>(TODOS)
+    const [usuario, setUsuario] = useState<string>(TODOS)
+    const [periodo, setPeriodo] = useState<string>(TODOS)
 
     useEffect(() => {
         supabase?.from('historial').select('*').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(2000)
@@ -60,20 +77,28 @@ export function HistorialCalidad() {
         const id = `${e.tipo}|${e.registro_id}`
         if (!registros.has(id)) registros.set(id, { id, label: `${e.tipo === 'Lote' ? 'Lote' : 'NC'} ${e.referencia ?? '—'}`, detalle: e.accion === 'Eliminado' ? 'Eliminado' : undefined })
     }
-    const opciones: Opcion[] = [
-        { id: 'tipo|Lote', label: 'Todos los lotes' },
-        { id: 'tipo|No conformidad', label: 'Todas las no conformidades' },
-        ...[...registros.values()].sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true })),
-    ]
+    const opciones: Opcion[] = [...registros.values()]
+        .filter(o => tipo === TODOS || o.id.startsWith(tipo + '|'))
+        .sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true }))
     const q = texto.trim().toLowerCase()
     const opcionElegida = opciones.find(o => o.id === elegido)
     const opcionesVisibles = !q || opcionElegida?.label.toLowerCase() === q ? opciones : opciones.filter(o => o.label.toLowerCase().includes(q))
+    const usuarios = [...new Set((entradas ?? []).map(e => e.usuario || 'Sistema'))].sort((a, b) => a.localeCompare(b, 'es'))
 
-    // Con una opción elegida se filtra por ella; si no, por el texto escrito en cualquier parte de la entrada
+    const hayFiltros = !!texto || tipo !== TODOS || accion !== TODOS || usuario !== TODOS || periodo !== TODOS
+    const limpiar = () => { setTexto(''); setElegido(null); setTipo(TODOS); setAccion(TODOS); setUsuario(TODOS); setPeriodo(TODOS); setMostrar(POR_PAGINA) }
+    const filtro = <T,>(set: (v: T) => void) => (v: T) => { set(v); setMostrar(POR_PAGINA) }
+
+    // Filtros de los desplegables; después, la opción elegida o el texto escrito en cualquier parte de la entrada
+    const desde = inicioPeriodo(periodo)
     const visibles = (entradas ?? []).filter(e => {
+        if (tipo !== TODOS && e.tipo !== tipo) return false
+        if (accion !== TODOS && e.accion !== accion) return false
+        if (usuario !== TODOS && (e.usuario || 'Sistema') !== usuario) return false
+        if (desde && diaLocal(new Date(e.created_at)) < desde) return false
         if (opcionElegida) {
             const [a, b] = opcionElegida.id.split('|')
-            return a === 'tipo' ? e.tipo === b : e.tipo === a && e.registro_id === b
+            return e.tipo === a && e.registro_id === b
         }
         if (!q) return true
         return [e.tipo, e.referencia, NOMBRE_ACCION[e.accion], e.usuario, fecha(e.created_at), ...e.cambios.flatMap(c => [etiqueta(c.campo), valor(c.antes), valor(c.despues)])]
@@ -88,13 +113,29 @@ export function HistorialCalidad() {
         <section className="overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e4e7] px-5 py-3">
                 <h2 className="text-[13px] font-semibold">Historial de cambios <span className="font-normal text-[#71717a]">· lotes y no conformidades</span></h2>
-                <AutocompleteCombobox aria-label="Filtrar historial" placeholder="Buscar lote, NC, usuario…" className="w-full sm:w-80" allowsCustomValue
+                <span className="text-xs text-[#71717a] tabular-nums">{visibles.length} {visibles.length === 1 ? 'cambio' : 'cambios'}</span>
+            </div>
+            <div className="flex flex-wrap items-end gap-3 border-b border-[#e4e4e7] bg-[#fafafa] px-5 py-3">
+                <AutocompleteCombobox label="Buscar" placeholder="Lote, NC, usuario, campo…" className="w-full sm:min-w-44 sm:flex-1" allowsCustomValue
                     menuTrigger="focus" filterMode="external" emptyState="Ningún lote ni no conformidad coincide."
                     items={opcionesVisibles} getItemKey={o => o.id} getItemLabel={o => o.label}
                     renderItem={o => <span className="flex items-center justify-between gap-3"><span>{o.label}</span>{o.detalle && <span className="text-xs text-[#71717a]">{o.detalle}</span>}</span>}
                     inputValue={texto}
                     onInputChange={v => { setTexto(v); setMostrar(POR_PAGINA); if (opcionElegida && v !== opcionElegida.label) setElegido(null) }}
                     value={elegido} onChange={k => { setElegido(k === null ? null : String(k)); setTexto(k === null ? '' : opciones.find(o => o.id === k)?.label ?? ''); setMostrar(POR_PAGINA) }} />
+                <SelectField label="Tipo" className="w-[calc(50%-0.375rem)] sm:w-36" items={OPCIONES_TIPO} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={tipo} onChange={k => { filtro(setTipo)(k === null ? TODOS : String(k)); setElegido(null); setTexto('') }} />
+                <SelectField label="Acción" className="w-[calc(50%-0.375rem)] sm:w-32" items={OPCIONES_ACCION} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={accion} onChange={k => filtro(setAccion)(k === null ? TODOS : String(k))} />
+                <SelectField label="Usuario" className="w-full sm:w-40" items={[{ id: TODOS, label: 'Todos' }, ...usuarios.map(u => ({ id: u, label: u }))]} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={usuario} onChange={k => filtro(setUsuario)(k === null ? TODOS : String(k))} />
+                <SelectField label="Periodo" className="w-full sm:w-40" items={OPCIONES_PERIODO} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={periodo} onChange={k => filtro(setPeriodo)(k === null ? TODOS : String(k))} />
+                {hayFiltros && (
+                    <button type="button" onClick={limpiar} className="h-9 cursor-pointer rounded-md px-2 text-[13px] font-medium text-[#71717a] transition hover:bg-[#f4f4f5] hover:text-[#111111]">
+                        Limpiar filtros
+                    </button>
+                )}
             </div>
 
             {error && <p className="border-b border-[#f4f4f5] bg-[#fde9e8] px-5 py-2.5 text-sm text-[#b42318]">{error}</p>}
