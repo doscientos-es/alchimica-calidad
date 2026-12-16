@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react'
 import { supabase } from '../lib/auth'
 import { BUCKET_RECLAMACIONES, nombreVisible, type Adjuntos, type Archivo } from '../lib/anexos'
+import { Nota } from './Nota'
 
 const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 const MAX = 20 * 1024 * 1024
 
 /** Zona para adjuntar archivos a un anexo: soltar o elegir, ver, descargar y quitar. */
-export function AnexoArchivos({ titulo, valor, onChange }: { titulo: string; valor: Adjuntos; onChange: (a: Adjuntos) => void }) {
+export function AnexoArchivos({ titulo, valor, onChange, nota, onNota }: {
+    titulo: string; valor: Adjuntos; onChange: (a: Adjuntos) => void; nota: string; onNota: (v: string) => void
+}) {
     const input = useRef<HTMLInputElement>(null)
     const [encima, setEncima] = useState(false)
     const [aviso, setAviso] = useState('')
@@ -31,7 +34,11 @@ export function AnexoArchivos({ titulo, valor, onChange }: { titulo: string; val
 
     return (
         <div>
-            <p className="mb-1.5 text-[12.5px] font-medium">{titulo}</p>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+                <p className="text-[12.5px] font-medium">{titulo}</p>
+                <Nota titulo={titulo.split(' · ')[0]} valor={nota} onChange={onNota} />
+            </div>
+            {nota.trim() && <p className="mb-2 -mt-1 text-xs whitespace-pre-line text-[#71717a]">{nota}</p>}
             {(visibles.length > 0 || valor.nuevos.length > 0) && (
                 <ul className="mb-2 space-y-1.5">
                     {visibles.map(a => (

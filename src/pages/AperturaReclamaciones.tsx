@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
-import { AutocompleteCombobox, Button, ConfirmDialog, Input, PopoverContent, PopoverTrigger, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
 import { AnexoArchivos } from '../components/AnexoArchivos'
+import { Nota } from '../components/Nota'
 import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
@@ -13,24 +14,6 @@ type Fila = { id: string; numero: string; fecha_recepcion: string | null; client
 type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
 const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
 
-/** Icono de nota de una fila del circuito: abre una ventanita para escribir. Marcado en rojo si hay nota. */
-function NotaCircuito({ destino, valor, onChange }: { destino: string; valor: string; onChange: (v: string) => void }) {
-    const [abierta, setAbierta] = useState(false)
-    const hayNota = !!valor.trim()
-    return (
-        <PopoverTrigger isOpen={abierta} onOpenChange={setAbierta}>
-            <Button variant="ghost" size="icon-sm" aria-label={hayNota ? `Ver nota de ${destino}` : `Añadir nota a ${destino}`}
-                className={'relative ' + (hayNota ? 'text-[#e1251b]' : 'text-[#a1a1aa] hover:text-[#111111]')}>
-                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-                {hayNota && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-[#e1251b]" aria-hidden="true" />}
-            </Button>
-            <PopoverContent placement="bottom end" className="w-80" title={`Notas · ${destino}`}>
-                <TextareaField label="Nota" className="[&_label]:sr-only" rows={4} autoFocus placeholder="Escribe una nota…" value={valor} onChange={onChange} />
-                <div className="mt-3 flex justify-end"><Button size="sm" onPress={() => setAbierta(false)}>Listo</Button></div>
-            </PopoverContent>
-        </PopoverTrigger>
-    )
-}
 type Ficha = {
     id: string | null
     numero: string; fecha_recepcion: string; cliente: string; producto: string; lote: string; cantidad_afectada: string
@@ -183,7 +166,7 @@ export function AperturaReclamaciones() {
             circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? tramoVacio()), [k]: v } },
         })
     const botonNotas = (codigo: string, destino: string) => (
-        <NotaCircuito destino={destino} valor={ficha?.circuito[codigo]?.notas ?? ''} onChange={v => tramo(codigo, 'notas', v)} />
+        <Nota titulo={destino} valor={ficha?.circuito[codigo]?.notas ?? ''} onChange={v => tramo(codigo, 'notas', v)} />
     )
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
 
@@ -463,11 +446,9 @@ export function AperturaReclamaciones() {
                             <div className={cabecera}><span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2></div>
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                                 {ANEXOS.map(a => (
-                                    <div key={a.clave} className="space-y-2">
-                                        <AnexoArchivos titulo={a.titulo} valor={ficha.adjuntos[a.clave]}
-                                            onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })} />
-                                        <Input aria-label={`Referencia del ${a.titulo}`} placeholder="Referencia del documento (opcional)" value={ficha[a.campo]} onChange={e => campo(a.campo)(e.target.value)} />
-                                    </div>
+                                    <AnexoArchivos key={a.clave} titulo={a.titulo} valor={ficha.adjuntos[a.clave]}
+                                        onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })}
+                                        nota={ficha[a.campo]} onNota={campo(a.campo)} />
                                 ))}
                             </div>
                         </section>
