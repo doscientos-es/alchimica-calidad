@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
-import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { AutocompleteCombobox, Button, ConfirmDialog, Input, PopoverContent, PopoverTrigger, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
@@ -10,6 +10,25 @@ import { EnCabeceraSolo } from '../components/EnCabecera'
 type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
 type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
 const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
+
+/** Icono de nota de una fila del circuito: abre una ventanita para escribir. Marcado en rojo si hay nota. */
+function NotaCircuito({ destino, valor, onChange }: { destino: string; valor: string; onChange: (v: string) => void }) {
+    const [abierta, setAbierta] = useState(false)
+    const hayNota = !!valor.trim()
+    return (
+        <PopoverTrigger isOpen={abierta} onOpenChange={setAbierta}>
+            <Button variant="ghost" size="icon-sm" aria-label={hayNota ? `Ver nota de ${destino}` : `Añadir nota a ${destino}`}
+                className={'relative ' + (hayNota ? 'text-[#e1251b]' : 'text-[#a1a1aa] hover:text-[#111111]')}>
+                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                {hayNota && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-[#e1251b]" aria-hidden="true" />}
+            </Button>
+            <PopoverContent placement="bottom end" className="w-80" title={`Notas · ${destino}`}>
+                <TextareaField label="Nota" className="[&_label]:sr-only" rows={4} autoFocus placeholder="Escribe una nota…" value={valor} onChange={onChange} />
+                <div className="mt-3 flex justify-end"><Button size="sm" onPress={() => setAbierta(false)}>Listo</Button></div>
+            </PopoverContent>
+        </PopoverTrigger>
+    )
+}
 type Ficha = {
     id: string | null
     numero: string; fecha_recepcion: string; cliente: string; producto: string; lote: string; cantidad_afectada: string
@@ -144,16 +163,8 @@ export function AperturaReclamaciones() {
             estado: k !== 'notas' && v && f.estado === 'Abierta' ? 'En curso' : f.estado,
             circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? tramoVacio()), [k]: v } },
         })
-    // Filas del circuito con el cuadro de notas abierto (las que ya tienen nota se ven siempre)
-    const [notasAbiertas, setNotasAbiertas] = useState<string[]>([])
-    const verNotas = (codigo: string) => !!ficha?.circuito[codigo]?.notas || notasAbiertas.includes(codigo)
-    const botonNotas = (codigo: string) => (
-        <button type="button" onClick={() => setNotasAbiertas(a => a.includes(codigo) ? a.filter(c => c !== codigo) : [...a, codigo])}
-            disabled={!!ficha?.circuito[codigo]?.notas}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-[#71717a] transition hover:bg-[#f4f4f5] hover:text-[#111111] disabled:cursor-default disabled:hover:bg-transparent">
-            <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-            {ficha?.circuito[codigo]?.notas ? 'Nota' : verNotas(codigo) ? 'Ocultar' : 'Añadir nota'}
-        </button>
+    const botonNotas = (codigo: string, destino: string) => (
+        <NotaCircuito destino={destino} valor={ficha?.circuito[codigo]?.notas ?? ''} onChange={v => tramo(codigo, 'notas', v)} />
     )
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
 
@@ -368,8 +379,10 @@ export function AperturaReclamaciones() {
                                                 </label>
                                             </div>
                                             {dias !== null && dias !== undefined && <p className="mt-2 text-xs text-[#71717a]">Resuelto en <span className="font-semibold text-[#111111] tabular-nums">{dias} {dias === 1 ? 'día' : 'días'}</span></p>}
-                                            <div className="mt-2">{botonNotas(c.codigo)}</div>
-                                            {verNotas(c.codigo) && <TextareaField label={`Notas · ${c.destino}`} className="mt-2" rows={2} placeholder={`Notas de ${c.destino}…`} value={t.notas} onChange={v => tramo(c.codigo, 'notas', v)} />}
+                                            <div className="mt-2 flex items-center gap-2">
+                                                {botonNotas(c.codigo, c.destino)}
+                                                {t.notas && <p className="min-w-0 truncate text-xs text-[#71717a]">{t.notas}</p>}
+                                            </div>
                                         </li>
                                     )
                                 })}
@@ -384,25 +397,15 @@ export function AperturaReclamaciones() {
                                             const t = ficha.circuito[c.codigo] ?? tramoVacio()
                                             const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
                                             return (
-                                                <Fragment key={c.codigo}>
-                                                    <tr>
-                                                        <td className="font-semibold">{c.codigo}</td>
-                                                        <td>{c.tipologia}</td>
-                                                        <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
-                                                        <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
-                                                        <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
-                                                        <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
-                                                        <td className="text-right whitespace-nowrap">{botonNotas(c.codigo)}</td>
-                                                    </tr>
-                                                    {verNotas(c.codigo) && (
-                                                        <tr className="border-t-0!">
-                                                            <td />
-                                                            <td colSpan={6} className="pt-0!">
-                                                                <TextareaField label={`Notas · ${c.destino}`} rows={2} placeholder={`Notas de ${c.destino}…`} value={t.notas} onChange={v => tramo(c.codigo, 'notas', v)} />
-                                                            </td>
-                                                        </tr>
-                                                    )}
-                                                </Fragment>
+                                                <tr key={c.codigo}>
+                                                    <td className="font-semibold">{c.codigo}</td>
+                                                    <td>{c.tipologia}</td>
+                                                    <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
+                                                    <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
+                                                    <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
+                                                    <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
+                                                    <td className="w-10 text-right">{botonNotas(c.codigo, c.destino)}</td>
+                                                </tr>
                                             )
                                         })}
                                     </tbody>
