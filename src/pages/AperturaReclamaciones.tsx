@@ -129,16 +129,15 @@ export function AperturaReclamaciones() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Clientes = proveedores registrados en Recepción de proveedores, con sus lotes
+    // Lotes registrados en Recepción de proveedores (el más reciente primero)
     const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
     useEffect(() => {
         supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
             .then(({ data }) => setRecepciones(data ?? []))
     }, [])
-    const clientes = [...new Set(recepciones.map(r => r.proveedor.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map(c => ({ id: c }))
-    const lotesCliente = ficha ? [...new Map(recepciones
-        .filter(r => r.lote_proveedor && r.proveedor.trim().toLowerCase() === ficha.cliente.trim().toLowerCase())
-        .map(r => [r.lote_proveedor!, { id: r.lote_proveedor!, materia: r.materia_prima }])).values()] : []
+    const lotes = [...new Map(recepciones
+        .filter(r => r.lote_proveedor?.trim())
+        .map(r => [r.lote_proveedor!.trim(), { id: r.lote_proveedor!.trim(), materia: r.materia_prima, proveedor: r.proveedor.trim() }])).values()]
 
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
     const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
@@ -175,7 +174,6 @@ export function AperturaReclamaciones() {
         setError(''); setAviso('')
         const e: Record<string, string> = {}
         if (!ficha.numero.trim()) e.numero = 'Indica el número de reclamación.'
-        if (!ficha.cliente.trim()) e.cliente = 'Indica el cliente o razón social.'
         for (const c of ['coste_producto', 'coste_portes', 'coste_personal'] as const) {
             if (ficha[c] !== '' && importe(ficha[c]) < 0) e[c] = 'El importe no puede ser negativo.'
         }
@@ -360,17 +358,12 @@ export function AperturaReclamaciones() {
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                                 <TextField label="Nº Reclamación" placeholder="RE-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                 <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
-                                <AutocompleteCombobox label={<><span>Cliente / Razón social</span><span aria-hidden="true" className="text-destructive ml-0.5">*</span><span className="sr-only"> (obligatorio)</span></>} placeholder="Buscar cliente…" isRequired allowsCustomValue
-                                    errorMessage={errores.cliente} isInvalid={!!errores.cliente} emptyState="Ningún cliente coincide. Puedes escribir uno nuevo."
-                                    menuTrigger="focus" filterMode="external" items={filtrar(clientes, ficha.cliente)} getItemKey={c => c.id} getItemLabel={c => c.id}
-                                    inputValue={ficha.cliente} onInputChange={v => { if (v !== ficha.cliente) { campo('cliente')(v); if (ficha.lote) campo('lote')('') } }}
-                                    value={clientes.some(c => c.id === ficha.cliente) ? ficha.cliente : null} onChange={k => k !== null && campo('cliente')(String(k))} />
-                                <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder={ficha.cliente ? (lotesCliente.length ? 'Buscar lote del cliente…' : 'Este cliente no tiene lotes registrados') : 'Elige antes el cliente'}
-                                    isDisabled={!ficha.cliente.trim()} emptyState="Ningún lote de este cliente coincide."
-                                    menuTrigger="focus" filterMode="external" items={filtrar(lotesCliente, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
-                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{l.materia && <span className="text-xs text-[#71717a]">{l.materia}</span>}</span>}
+                                <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder="Buscar lote…"
+                                    emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
+                                    menuTrigger="focus" filterMode="external" items={filtrar(lotes, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
+                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{(l.materia || l.proveedor) && <span className="text-xs text-[#71717a]">{[l.materia, l.proveedor].filter(Boolean).join(' · ')}</span>}</span>}
                                     inputValue={ficha.lote} onInputChange={campo('lote')}
-                                    value={lotesCliente.some(l => l.id === ficha.lote) ? ficha.lote : null}
+                                    value={lotes.some(l => l.id === ficha.lote) ? ficha.lote : null}
                                     onChange={(k, l) => { if (k === null) return; campo('lote')(String(k)); if (!ficha.producto && l?.materia) campo('producto')(l.materia) }} />
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
                                 <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
