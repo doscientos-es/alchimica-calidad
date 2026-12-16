@@ -42,6 +42,7 @@ export function InformeNoConformidad() {
     const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
     const [filas, setFilas] = useState<Fila[] | null>(null)
+    const [usuarios, setUsuarios] = useState<string[]>([])
     const [reclamaciones, setReclamaciones] = useState<{ id: string; numero: string; cliente: string | null }[]>([])
     const [busqueda, setBusqueda] = useState('')
     const [ficha, setFicha] = useState<Ficha | null>(null)
@@ -73,7 +74,12 @@ export function InformeNoConformidad() {
         })
         supabase.from('reclamaciones').select('id, numero, cliente').order('created_at', { ascending: false })
             .then(({ data }) => setReclamaciones(data ?? []))
+        // Usuarios de la app, para elegir el responsable de cada acción
+        supabase.rpc('usuarios_app').then(({ data }) => setUsuarios(((data ?? []) as { nombre: string }[]).map(u => u.nombre)))
     }, [])
+    // Opciones del responsable: los usuarios, más el valor ya guardado si no es uno de ellos (fichas antiguas)
+    const opcionesResponsable = (actual: string) =>
+        [{ id: '-', label: 'Sin asignar' }, ...[...new Set([...usuarios, ...(actual ? [actual] : [])])].map(n => ({ id: n, label: n }))]
 
     const nueva = async () => {
         setError(''); setAviso(''); setErrores({})
@@ -357,7 +363,8 @@ export function InformeNoConformidad() {
                                         {ficha.acciones.map((a, i) => (
                                             <tr key={i}>
                                                 <td><Input aria-label={`Descripción de la acción ${i + 1}`} placeholder={`Acción ${i + 1}`} value={a.descripcion} onChange={e => accion(i, 'descripcion', e.target.value)} /></td>
-                                                <td><Input aria-label={`Responsable de la acción ${i + 1}`} placeholder="Nombre o área" value={a.responsable} onChange={e => accion(i, 'responsable', e.target.value)} /></td>
+                                                <td><SelectField aria-label={`Responsable de la acción ${i + 1}`} items={opcionesResponsable(a.responsable)} getItemKey={o => o.id} getItemLabel={o => o.label}
+                                                    value={a.responsable || '-'} onChange={k => accion(i, 'responsable', k === null || k === '-' ? '' : String(k))} /></td>
                                                 <td><Input type="date" aria-label={`Fecha límite de la acción ${i + 1}`} value={a.fecha_limite} onChange={e => accion(i, 'fecha_limite', e.target.value)} /></td>
                                                 <td className="text-right">
                                                     <button type="button" aria-label={`Quitar acción ${i + 1}`} className="cursor-pointer rounded-md p-1.5 text-[#71717a] transition hover:bg-[#fde9e8] hover:text-[#e1251b] print:hidden"
