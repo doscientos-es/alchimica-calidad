@@ -39,7 +39,7 @@ function App() {
 
     // Pestaña y ficha de Control de Calidad, leídas de la URL (?tab=…&lote=…)
     const qs = new URLSearchParams(search)
-    const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos' }
+    const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos', historial: 'Historial' }
     const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? ''] : undefined
     const ficha = pathname === '/admin' ? (qs.get('nuevo') === '1' ? 'Nuevo trabajador' : qs.get('editar') ? 'Editar trabajador' : null)
         : pathname !== '/control-calidad' ? null
