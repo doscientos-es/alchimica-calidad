@@ -471,9 +471,7 @@ export function AperturaReclamaciones() {
                         {/* 3 */}
                         <section className={tarjeta}>
                             <div className={cabecera}>
-                                <span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2>
-                                <span className="text-sm text-[#71717a]">{ANEXOS.length + ficha.extras.length} anexos</span>
-                            </div>
+                                <span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2>                            </div>
                             <div className="grid gap-4 p-5 sm:grid-cols-2">
                                 {ANEXOS.map((a, i) => (
                                     <AnexoArchivos key={a.clave} numero={i + 1} titulo={a.titulo.split(' · ')[1]} valor={ficha.adjuntos[a.clave]}
@@ -488,11 +486,6 @@ export function AperturaReclamaciones() {
                                             onQuitar={() => setFicha(f => f && { ...f, extras: f.extras.filter(e => e.clave !== x.clave), extrasQuitados: [...f.extrasQuitados, x] })} />
                                     )
                                 })}
-                                <button type="button" onClick={() => setFicha(f => f && { ...f, extras: [...f.extras, { id: null, clave: crypto.randomUUID(), titulo: '', nota: '', adjuntos: adjuntosVacios() }] })}
-                                    className="flex min-h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-[#d4d4d8] text-[13px] font-medium text-[#71717a] transition hover:border-[#111111] hover:bg-[#fafafa] hover:text-[#111111] print:hidden">
-                                    <span className="flex size-7 items-center justify-center rounded-full bg-[#f4f4f5]"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
-                                    Añadir anexo
-                                </button>
                             </div>
                         </section>
 
