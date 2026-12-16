@@ -258,7 +258,6 @@ export function AperturaReclamaciones() {
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
     const cabecera = 'flex items-center gap-3 border-b border-[#e4e4e7] px-5 py-3'
     const numero = 'flex size-5 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-semibold text-[#52525b]'
-    const opcionesMotivo = [{ id: '-', label: 'Sin indicar' }, ...CIRCUITO.map(c => ({ id: c.tipologia, label: c.tipologia }))]
 
     return (
         <div className="w-full">
@@ -375,7 +374,7 @@ export function AperturaReclamaciones() {
                                 <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
                                 <div className="sm:hidden"><Segmentado label="Estado" opciones={ESTADOS.map(e => ({ id: e, label: e }))} valor={ficha.estado} onChange={campo('estado')} /></div>
                                 <SelectField className="max-sm:hidden" label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={k => k !== null && campo('estado')(String(k))} />
-                                <SelectField label="Motivo" items={opcionesMotivo} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.motivo || '-'} onChange={k => campo('motivo')(k === null || k === '-' ? '' : String(k))} />
+                                <TextareaField label="Motivo" placeholder="Motivo de la reclamación…" className="sm:col-span-2" rows={2} value={ficha.motivo} onChange={campo('motivo')} />
                                 <TextareaField label="Descripción de la incidencia" placeholder="Qué ha pasado, dónde y cómo lo ha detectado el cliente…" className="sm:col-span-2" rows={3} value={ficha.descripcion} onChange={campo('descripcion')} />
                             </div>
                         </section>
