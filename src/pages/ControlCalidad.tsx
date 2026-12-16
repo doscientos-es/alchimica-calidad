@@ -415,9 +415,9 @@ export function ControlCalidad() {
                     <div className="flex flex-wrap items-center gap-3">
                         <h1 className="text-lg font-semibold tracking-tight">{fichaProducto ? (editProduct === 'new' ? 'Nuevo producto' : productDraft?.name || 'Producto') : (editBatch === 'new' ? 'Nuevo lote' : 'Lote ' + (savedBatch?.number ?? ''))}</h1>
                         {fichaLote && batchDraft && <span className={claseEstado(batchDraft.decision || 'Pendiente')}>{batchDraft.decision || 'Pendiente'}</span>}
-                        {fichaProducto && editProduct && editProduct !== 'new' && (
+                        {fichaLote && editBatch && editBatch !== 'new' && (
                             <button type="button" className={btnSecundario + ' ml-auto'}
-                                onClick={() => { limpiarMensajes(); setEditProduct(null); setProductDraft(null); setParams({ tab: 'historial', producto: editProduct }) }}>
+                                onClick={() => { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'historial', lote: editBatch }) }}>
                                 <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></svg>
                                 Historial
                             </button>
@@ -438,8 +438,8 @@ export function ControlCalidad() {
 
                 {/* ---------- HISTORIAL ---------- */}
                 {tab === 'historial' && (
-                    <HistorialCalidad producto={productoUrl ? { id: productoUrl, nombre: db?.products.find(p => p.id === productoUrl)?.name ?? 'Producto' } : null}
-                        onQuitarProducto={() => setParams({ tab: 'historial' })} />
+                    <HistorialCalidad lote={loteUrl ? { id: loteUrl, numero: db?.batches.find(b => b.id === loteUrl)?.number ?? '…' } : null}
+                        onQuitarLote={() => setParams({ tab: 'historial' })} />
                 )}
 
                 {!db && tab !== 'historial' && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
