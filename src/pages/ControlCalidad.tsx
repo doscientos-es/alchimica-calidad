@@ -24,8 +24,10 @@ type Batch = {
     notes: string
 }
 // No conformidad abierta a partir de un lote rechazado o bloqueado
-// conforme: la NC tiene al menos una conformidad (área o Calidad) → el lote se da por conforme
-type NcLote = { id: string; numero: string; loteId: string; conforme: boolean }
+// conforme: la NC tiene al menos una conformidad (área o Calidad).
+// foto: resultados del lote cuando se dio la conformidad ({ especificación: [inicial, comprobación] }).
+// La conformidad solo cubre esos resultados: si luego cambia o aparece uno que falla, ya no vale.
+type NcLote = { id: string; numero: string; loteId: string; conforme: boolean; foto: Record<string, [number | null, number | null]> | null }
 type Db = { products: Product[]; batches: Batch[]; ncs: NcLote[] }
 type Tab = 'inicio' | 'productos' | 'lotes' | 'historial'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
@@ -41,7 +43,7 @@ async function leerDb(): Promise<{ db: Db; error: string }> {
         supabase.from('especificaciones').select('*').order('orden'),
         supabase.from('lotes').select('*').order('created_at', { ascending: false }),
         supabase.from('resultados_ensayo').select('*'),
-        supabase.from('no_conformidades').select('id, numero, lote_id, area_fecha, calidad_fecha').not('lote_id', 'is', null).order('created_at'),
+        supabase.from('no_conformidades').select('id, numero, lote_id, area_fecha, calidad_fecha, resultados_conformidad').not('lote_id', 'is', null).order('created_at'),
     ])
     const fallo = p.error ?? e.error ?? l.error ?? r.error
     const products: Product[] = (p.data ?? []).map(x => ({
@@ -63,7 +65,7 @@ async function leerDb(): Promise<{ db: Db; error: string }> {
             notes: texto(x.observaciones),
         }
     })
-    const ncs: NcLote[] = (nc.data ?? []).map(x => ({ id: x.id, numero: x.numero, loteId: x.lote_id, conforme: !!(x.area_fecha || x.calidad_fecha) }))
+    const ncs: NcLote[] = (nc.data ?? []).map(x => ({ id: x.id, numero: x.numero, loteId: x.lote_id, conforme: !!(x.area_fecha || x.calidad_fecha), foto: x.resultados_conformidad ?? null }))
     return { db: { products, batches, ncs }, error: fallo ? mensajeError(fallo) : '' }
 }
 
@@ -122,22 +124,31 @@ export function ControlCalidad() {
                 : 'Conforme'
 
     const batchStatus = (b: Pick<Batch, 'productId' | 'results' | 'rechecks'> & { id?: string }) => {
-        // Lote con una no conformidad a la que ya se ha dado conformidad: se da por conforme
-        if (b.id && db?.ncs.some(n => n.loteId === b.id && n.conforme)) return 'Conforme'
         const p = product(b.productId)
         if (!p) return 'Sin producto'
-        // Producto sin especificaciones: no hay ensayos con los que dar el lote por bueno
-        if (!p.tests.length) return 'No conforme'
+        // Ensayos que impiden aprobar (sin rellenar, o fuera de rango sin comprobación buena)
+        const problemas: Test[] = []
         let pending = false, nonconform = false, review = false
         for (const t of p.tests) {
             const initial = testState(t, b.results?.[t.id])
-            if (initial === 'Pendiente') { pending = true; continue }
+            if (initial === 'Pendiente') { pending = true; problemas.push(t); continue }
             if (initial === 'No conforme') {
                 const check = testState(t, b.rechecks?.[t.id])
-                if (check === 'Pendiente' || check === 'No conforme') nonconform = true
+                if (check === 'Pendiente' || check === 'No conforme') { nonconform = true; problemas.push(t) }
                 else review = true
             }
         }
+        // Lote con una NC a la que ya se ha dado conformidad: se da por conforme, pero solo
+        // si los ensayos con problemas siguen igual que cuando se dio (la foto de la NC).
+        // Un resultado cambiado o nuevo que falla después ya no queda cubierto.
+        const num = (v: string | number | null | undefined) => (v === undefined || v === null || v === '' ? null : Number(v))
+        const cubierto = (n: NcLote) => !!n.foto && problemas.every(t => {
+            const [fi, fc] = n.foto![t.id] ?? [null, null]
+            return num(b.results?.[t.id]) === num(fi) && num(b.rechecks?.[t.id]) === num(fc)
+        })
+        if (b.id && db?.ncs.some(n => n.loteId === b.id && n.conforme && cubierto(n))) return 'Conforme'
+        // Producto sin especificaciones: no hay ensayos con los que dar el lote por bueno
+        if (!p.tests.length) return 'No conforme'
         return pending ? 'Incompleto' : nonconform ? 'No conforme' : review ? 'Revisión necesaria' : 'Conforme'
     }
 
