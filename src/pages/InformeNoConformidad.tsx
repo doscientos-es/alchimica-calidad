@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
+import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
@@ -10,7 +10,10 @@ import { EnCabeceraSolo } from '../components/EnCabecera'
 type Fila = {
     id: string; numero: string; fecha_apertura: string | null; area: string | null; origen: string | null
     eficaz: boolean | null; calidad_fecha: string | null; reclamaciones: { numero: string } | null; acciones_correctoras: { count: number }[]
+    lotes: { numero: string } | null; productos: { nombre: string } | null
 }
+// Lote y producto de los que procede la NC (si se abrió al rechazar o bloquear un lote)
+type Origen = { loteId: string | null; productoId: string | null; lote: string | null; producto: string | null }
 type Accion = { descripcion: string; responsable: string; fecha_limite: string }
 type Ficha = {
     id: string | null
@@ -18,6 +21,7 @@ type Ficha = {
     acciones: Accion[]
     fecha_verificacion: string; eficaz: boolean | null; evidencias: string
     area_nombre: string | null; area_fecha: string | null; calidad_nombre: string | null; calidad_fecha: string | null
+    vinculo: Origen | null
 }
 
 const AREAS = ['Fabricación / Planta', 'Laboratorio / Calidad', 'Logística / Almacén', 'Compras / Proveedores', 'I+D / Diseño']
@@ -27,7 +31,7 @@ const accionVacia = (): Accion => ({ descripcion: '', responsable: '', fecha_lim
 const fichaVacia = (numero = ''): Ficha => ({
     id: null, numero, fecha_apertura: hoy(), area: AREAS[0], reclamacion_id: '', origen: '', descripcion: '', causa_raiz: '',
     acciones: [accionVacia()], fecha_verificacion: '', eficaz: null, evidencias: '',
-    area_nombre: null, area_fecha: null, calidad_nombre: null, calidad_fecha: null,
+    area_nombre: null, area_fecha: null, calidad_nombre: null, calidad_fecha: null, vinculo: null,
 })
 
 /** Abierta → con acciones: En seguimiento → eficaz y conformidad de Calidad: Cerrada */
@@ -38,6 +42,7 @@ export function InformeNoConformidad() {
     const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
     const [filas, setFilas] = useState<Fila[] | null>(null)
+    const [usuarios, setUsuarios] = useState<string[]>([])
     const [reclamaciones, setReclamaciones] = useState<{ id: string; numero: string; cliente: string | null }[]>([])
     const [busqueda, setBusqueda] = useState('')
     const [ficha, setFicha] = useState<Ficha | null>(null)
@@ -51,7 +56,7 @@ export function InformeNoConformidad() {
 
     const consultaLista = () => supabase!
         .from('no_conformidades')
-        .select('id, numero, fecha_apertura, area, origen, eficaz, calidad_fecha, reclamaciones(numero), acciones_correctoras(count)')
+        .select('id, numero, fecha_apertura, area, origen, eficaz, calidad_fecha, reclamaciones(numero), acciones_correctoras(count), lotes(numero), productos(nombre)')
         .order('created_at', { ascending: false })
 
     const cargarLista = async () => {
@@ -69,7 +74,11 @@ export function InformeNoConformidad() {
         })
         supabase.from('reclamaciones').select('id, numero, cliente').order('created_at', { ascending: false })
             .then(({ data }) => setReclamaciones(data ?? []))
+        // Usuarios de la app, para elegir el responsable de cada acción
+        supabase.rpc('usuarios_app').then(({ data }) => setUsuarios(((data ?? []) as { nombre: string }[]).map(u => u.nombre)))
     }, [])
+    // Opciones del responsable: se escribe y se filtra la lista de usuarios
+    const opcionesUsuarios = usuarios.map(n => ({ id: n }))
 
     const nueva = async () => {
         setError(''); setAviso(''); setErrores({})
@@ -80,7 +89,7 @@ export function InformeNoConformidad() {
     const abrir = async (id: string) => {
         if (!supabase) return
         setError(''); setAviso('')
-        const { data, error } = await supabase.from('no_conformidades').select('*, acciones_correctoras(*)').eq('id', id).single()
+        const { data, error } = await supabase.from('no_conformidades').select('*, acciones_correctoras(*), lotes(numero), productos(nombre, codigo)').eq('id', id).single()
         if (error || !data) { setError(mensajeError(error)); setParams({}); return }
         if (params.get('id') !== id) setParams({ id })
         setErrores({})
@@ -94,6 +103,10 @@ export function InformeNoConformidad() {
             acciones: acciones.length ? acciones : [accionVacia()],
             fecha_verificacion: texto(data.fecha_verificacion), eficaz: data.eficaz, evidencias: texto(data.evidencias),
             area_nombre: data.area_nombre, area_fecha: data.area_fecha, calidad_nombre: data.calidad_nombre, calidad_fecha: data.calidad_fecha,
+            vinculo: data.lote_id || data.producto_id ? {
+                loteId: data.lote_id, productoId: data.producto_id, lote: data.lotes?.numero ?? null,
+                producto: data.productos ? data.productos.nombre + (data.productos.codigo ? ` (${data.productos.codigo})` : '') : null,
+            } : null,
         })
     }
 
@@ -101,6 +114,28 @@ export function InformeNoConformidad() {
     useEffect(() => {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ?lote=…: viene de guardar un lote Rechazado o Bloqueado → ficha nueva ligada a ese lote y su producto
+    const loteUrl = params.get('lote')
+    const estadoNav = useLocation().state as { descripcion?: string } | null
+    useEffect(() => {
+        if (!loteUrl || !supabase) return
+        Promise.all([
+            supabase.from('lotes').select('numero, decision, producto_id, productos(nombre, codigo)').eq('id', loteUrl).single(),
+            siguienteNumero('no_conformidades', 'numero', 'NC'),
+        ]).then(([{ data, error }, numero]) => {
+            if (error || !data) { setError(mensajeError(error)); setParams({}); return }
+            const prod = data.productos as unknown as { nombre: string; codigo: string | null } | null
+            const producto = prod ? prod.nombre + (prod.codigo ? ` (${prod.codigo})` : '') : null
+            setError(''); setErrores({})
+            setAviso(`Lote ${data.numero} guardado como ${data.decision.toLowerCase()}. Completa la no conformidad.`)
+            setFicha({
+                ...fichaVacia(numero), area: 'Laboratorio / Calidad', origen: 'Autocontrol interno',
+                descripcion: estadoNav?.descripcion ?? `Lote ${data.numero} de ${producto ?? 'producto'} ${data.decision.toLowerCase()} en control de calidad.`,
+                vinculo: { loteId: loteUrl, productoId: data.producto_id, lote: data.numero, producto },
+            })
+        })
+    }, [loteUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const campo = (k: keyof Ficha) => (v: string) => {
         setFicha(f => f && { ...f, [k]: v })
@@ -134,6 +169,7 @@ export function InformeNoConformidad() {
             origen: vacioANull(ficha.origen), descripcion: vacioANull(ficha.descripcion), causa_raiz: vacioANull(ficha.causa_raiz),
             fecha_verificacion: vacioANull(ficha.fecha_verificacion), eficaz: ficha.eficaz, evidencias: vacioANull(ficha.evidencias),
             area_fecha: ficha.area_fecha, calidad_fecha: ficha.calidad_fecha,
+            lote_id: ficha.vinculo?.loteId ?? null, producto_id: ficha.vinculo?.productoId ?? null,
         }
         const res = ficha.id
             ? await supabase.from('no_conformidades').update(datos).eq('id', ficha.id).select('id').single()
@@ -150,11 +186,28 @@ export function InformeNoConformidad() {
             })))
             if (error) { setGuardando(false); setError(mensajeError(error)); return }
         }
+
+        // NC de un lote con al menos una conformidad (área o Calidad): el lote pasa a Aprobado
+        let loteAprobado = ''
+        const loteId = ficha.vinculo?.loteId
+        if (loteId && (ficha.area_fecha || ficha.calidad_fecha)) {
+            const { data: lote } = await supabase.from('lotes').select('numero, decision, observaciones').eq('id', loteId).single()
+            if (lote && lote.decision !== 'Aprobado') {
+                const nota = `Aprobado por conformidad de la no conformidad ${ficha.numero.trim()} (${fechaCorta(hoy())}).`
+                const { error } = await supabase.from('lotes').update({
+                    decision: 'Aprobado', responsable: vacioANull(perfil?.nombre), fecha_revision: hoy(),
+                    observaciones: lote.observaciones ? `${lote.observaciones}\n${nota}` : nota,
+                }).eq('id', loteId)
+                if (error) { setGuardando(false); setError('No conformidad guardada, pero no se ha podido aprobar el lote: ' + mensajeError(error)); return }
+                loteAprobado = lote.numero
+            }
+        }
+
         setGuardando(false)
         const num = ficha.numero
         volver()
         await cargarLista()
-        setAviso(`No conformidad ${num} guardada correctamente.`)
+        setAviso(loteAprobado ? `No conformidad ${num} guardada. El lote ${loteAprobado} pasa a Aprobado.` : `No conformidad ${num} guardada correctamente.`)
     }
 
     const eliminar = async () => {
@@ -167,7 +220,7 @@ export function InformeNoConformidad() {
         setAviso('No conformidad eliminada.')
     }
 
-    const visibles = (filas ?? []).filter(f => [f.numero, f.area, f.origen, f.reclamaciones?.numero].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    const visibles = (filas ?? []).filter(f => [f.numero, f.area, f.origen, f.reclamaciones?.numero, f.lotes?.numero, f.productos?.nombre].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
     const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
@@ -203,7 +256,7 @@ export function InformeNoConformidad() {
                         <div className="overflow-x-auto">
                             <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                    <tr><th className="px-5 py-2.5">Código</th><th className="px-5 py-2.5">Apertura</th><th className="px-5 py-2.5">Área</th><th className="px-5 py-2.5">Origen</th><th className="px-5 py-2.5">Reclamación</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5"></th></tr>
+                                    <tr><th className="px-5 py-2.5">Código</th><th className="px-5 py-2.5">Apertura</th><th className="px-5 py-2.5">Área</th><th className="px-5 py-2.5">Origen</th><th className="px-5 py-2.5">Reclamación / lote</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                     {filas === null ? (
@@ -218,7 +271,7 @@ export function InformeNoConformidad() {
                                                 <td data-m="meta">{fechaCorta(f.fecha_apertura)}</td>
                                                 <td data-m="meta">{f.area || '—'}</td>
                                                 <td data-m="meta">{f.origen || '—'}</td>
-                                                <td data-m="meta">{f.reclamaciones?.numero || '—'}</td>
+                                                <td data-m="meta">{f.reclamaciones?.numero || (f.lotes ? `Lote ${f.lotes.numero}${f.productos ? ' · ' + f.productos.nombre : ''}` : f.productos?.nombre) || '—'}</td>
                                                 <td data-m="estado"><span className={claseEstado(estado)}>{estado}</span></td>
                                                 <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                             </tr>
@@ -271,6 +324,17 @@ export function InformeNoConformidad() {
                         <section className={tarjeta}>
                             <div className={cabecera}><span className={numero}>1</span><h2 className="text-[13px] font-semibold">Identificación y origen del hallazgo</h2></div>
                             <div className="space-y-6 p-5">
+                                {ficha.vinculo && (
+                                    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md border border-[#e4e4e7] bg-[#fafafa] px-4 py-3 text-[13px]">
+                                        <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase">Procede de control de calidad</span>
+                                        <span><span className="text-[#71717a]">Producto:</span> <span className="font-medium">{ficha.vinculo.producto ?? 'Producto eliminado'}</span></span>
+                                        <span><span className="text-[#71717a]">Lote:</span>{' '}
+                                            {ficha.vinculo.loteId
+                                                ? <Link to={`/control-calidad?tab=lotes&lote=${ficha.vinculo.loteId}`} className="font-medium text-[#e1251b] underline print:text-inherit print:no-underline">{ficha.vinculo.lote}</Link>
+                                                : <span className="font-medium">Lote eliminado</span>}
+                                        </span>
+                                    </div>
+                                )}
                                 <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
                                     <TextField label="Nº Código interno NC" placeholder="NC-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                     <TextField label="Fecha de apertura" type="date" value={ficha.fecha_apertura} onChange={campo('fecha_apertura')} />
@@ -315,7 +379,10 @@ export function InformeNoConformidad() {
                                         {ficha.acciones.map((a, i) => (
                                             <tr key={i}>
                                                 <td><Input aria-label={`Descripción de la acción ${i + 1}`} placeholder={`Acción ${i + 1}`} value={a.descripcion} onChange={e => accion(i, 'descripcion', e.target.value)} /></td>
-                                                <td><Input aria-label={`Responsable de la acción ${i + 1}`} placeholder="Nombre o área" value={a.responsable} onChange={e => accion(i, 'responsable', e.target.value)} /></td>
+                                                <td><AutocompleteCombobox aria-label={`Responsable de la acción ${i + 1}`} placeholder="Buscar usuario…" allowsCustomValue menuTrigger="focus"
+                                                    emptyState="Ningún usuario coincide." items={opcionesUsuarios} getItemKey={o => o.id} getItemLabel={o => o.id}
+                                                    inputValue={a.responsable} onInputChange={v => accion(i, 'responsable', v)}
+                                                    value={usuarios.includes(a.responsable) ? a.responsable : null} onChange={k => { if (k !== null) accion(i, 'responsable', String(k)) }} /></td>
                                                 <td><Input type="date" aria-label={`Fecha límite de la acción ${i + 1}`} value={a.fecha_limite} onChange={e => accion(i, 'fecha_limite', e.target.value)} /></td>
                                                 <td className="text-right">
                                                     <button type="button" aria-label={`Quitar acción ${i + 1}`} className="cursor-pointer rounded-md p-1.5 text-[#71717a] transition hover:bg-[#fde9e8] hover:text-[#e1251b] print:hidden"

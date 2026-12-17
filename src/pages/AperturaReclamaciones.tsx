@@ -5,10 +5,15 @@ import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, T
 import { supabase } from '../lib/auth'
 import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
+import { AnexoArchivos } from '../components/AnexoArchivos'
+import { Nota } from '../components/Nota'
+import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
-type Tramo = { fecha_envio: string; fecha_respuesta: string }
+type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
+const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
+
 type Ficha = {
     id: string | null
     numero: string; fecha_recepcion: string; cliente: string; producto: string; lote: string; cantidad_afectada: string
@@ -19,7 +24,18 @@ type Ficha = {
     area_nombre: string | null; area_fecha: string | null
     gerencia_nombre: string | null; gerencia_fecha: string | null
     circuito: Record<string, Tramo>
+    adjuntos: Record<AnexoClave, Adjuntos>
 }
+
+// Anexos: carpeta en Storage, campo de referencia en la tabla y título
+type AnexoClave = 'ensayos' | 'albaran' | 'fotos' | 'abono'
+const ANEXOS: { clave: AnexoClave; campo: 'anexo_ensayos' | 'anexo_albaran' | 'anexo_fotos' | 'anexo_abono'; titulo: string }[] = [
+    { clave: 'ensayos', campo: 'anexo_ensayos', titulo: 'Anexo 1 · Informe de ensayos específicos' },
+    { clave: 'albaran', campo: 'anexo_albaran', titulo: 'Anexo 2 · Copia del albarán de reposición' },
+    { clave: 'fotos', campo: 'anexo_fotos', titulo: 'Anexo 3 · Fotografías / Evidencias en obra' },
+    { clave: 'abono', campo: 'anexo_abono', titulo: 'Anexo 4 · Abono o factura rectificativa' },
+]
+const adjuntosFicha = () => ({ ensayos: adjuntosVacios(), albaran: adjuntosVacios(), fotos: adjuntosVacios(), abono: adjuntosVacios() })
 
 const CIRCUITO = [
     { codigo: '1.0', tipologia: 'Mercancía equivocada / Preparación', destino: 'Almacén' },
@@ -36,7 +52,7 @@ const fichaVacia = (numero = ''): Ficha => ({
     anexo_ensayos: '', anexo_albaran: '', anexo_fotos: '', anexo_abono: '',
     coste_producto: '', detalle_producto: '', coste_portes: '', detalle_portes: '', coste_personal: '', detalle_personal: '',
     ventas_nombre: null, ventas_fecha: null, area_nombre: null, area_fecha: null, gerencia_nombre: null, gerencia_fecha: null,
-    circuito: {},
+    circuito: {}, adjuntos: adjuntosFicha(),
 })
 
 export function AperturaReclamaciones() {
@@ -87,8 +103,14 @@ export function AperturaReclamaciones() {
         if (params.get('id') !== id) setParams({ id })
         setErrores({})
         const circuito: Record<string, Tramo> = {}
-        for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '' }
+        for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '', notas: t.notas ?? '' }
         const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+        // Archivos ya subidos de cada anexo
+        const adjuntos = adjuntosFicha()
+        await Promise.all(ANEXOS.map(async a => {
+            const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${a.clave}`, { sortBy: { column: 'name', order: 'asc' } })
+            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}` }))
+        }))
         setFicha({
             id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
             lote: texto(data.lote), cantidad_afectada: texto(data.cantidad_afectada), motivo: texto(data.motivo), estado: data.estado, descripcion: texto(data.descripcion),
@@ -98,7 +120,7 @@ export function AperturaReclamaciones() {
             coste_personal: Number(data.coste_personal) ? String(data.coste_personal) : '', detalle_personal: texto(data.detalle_personal),
             ventas_nombre: data.ventas_nombre, ventas_fecha: data.ventas_fecha, area_nombre: data.area_nombre, area_fecha: data.area_fecha,
             gerencia_nombre: data.gerencia_nombre, gerencia_fecha: data.gerencia_fecha,
-            circuito,
+            circuito, adjuntos,
         })
     }
 
@@ -107,16 +129,15 @@ export function AperturaReclamaciones() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Clientes = proveedores registrados en Recepción de proveedores, con sus lotes
+    // Lotes registrados en Recepción de proveedores (el más reciente primero)
     const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
     useEffect(() => {
         supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
             .then(({ data }) => setRecepciones(data ?? []))
     }, [])
-    const clientes = [...new Set(recepciones.map(r => r.proveedor.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map(c => ({ id: c }))
-    const lotesCliente = ficha ? [...new Map(recepciones
-        .filter(r => r.lote_proveedor && r.proveedor.trim().toLowerCase() === ficha.cliente.trim().toLowerCase())
-        .map(r => [r.lote_proveedor!, { id: r.lote_proveedor!, materia: r.materia_prima }])).values()] : []
+    const lotes = [...new Map(recepciones
+        .filter(r => r.lote_proveedor?.trim())
+        .map(r => [r.lote_proveedor!.trim(), { id: r.lote_proveedor!.trim(), materia: r.materia_prima, proveedor: r.proveedor.trim() }])).values()]
 
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
     const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
@@ -136,8 +157,16 @@ export function AperturaReclamaciones() {
         setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
         return () => setFichaAbierta(null)
     }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
+    // Al poner cualquier fecha del circuito, una reclamación Abierta pasa sola a En curso
     const tramo = (codigo: string, k: keyof Tramo, v: string) =>
-        setFicha(f => f && { ...f, circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? { fecha_envio: '', fecha_respuesta: '' }), [k]: v } } })
+        setFicha(f => f && {
+            ...f,
+            estado: k !== 'notas' && v && f.estado === 'Abierta' ? 'En curso' : f.estado,
+            circuito: { ...f.circuito, [codigo]: { ...(f.circuito[codigo] ?? tramoVacio()), [k]: v } },
+        })
+    const botonNotas = (codigo: string, destino: string) => (
+        <Nota titulo={destino} valor={ficha?.circuito[codigo]?.notas ?? ''} onChange={v => tramo(codigo, 'notas', v)} />
+    )
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
 
     const guardar = async () => {
@@ -145,17 +174,20 @@ export function AperturaReclamaciones() {
         setError(''); setAviso('')
         const e: Record<string, string> = {}
         if (!ficha.numero.trim()) e.numero = 'Indica el número de reclamación.'
-        if (!ficha.cliente.trim()) e.cliente = 'Indica el cliente o razón social.'
         for (const c of ['coste_producto', 'coste_portes', 'coste_personal'] as const) {
             if (ficha[c] !== '' && importe(ficha[c]) < 0) e[c] = 'El importe no puede ser negativo.'
         }
         setErrores(e)
         if (Object.values(e).some(Boolean)) { setError('Revisa los campos marcados.'); return }
         setGuardando(true)
+        // Con al menos una conformidad se cierra; sin ninguna no puede quedar cerrada
+        const conforme = !!(ficha.ventas_fecha || ficha.area_fecha || ficha.gerencia_fecha)
+        const conFechas = Object.values(ficha.circuito).some(t => t.fecha_envio || t.fecha_respuesta)
+        const estado = conforme ? 'Cerrada' : ficha.estado === 'Cerrada' ? (conFechas ? 'En curso' : 'Abierta') : ficha.estado
         const datos = {
             numero: ficha.numero.trim(), fecha_recepcion: vacioANull(ficha.fecha_recepcion), cliente: vacioANull(ficha.cliente),
             producto: vacioANull(ficha.producto), lote: vacioANull(ficha.lote), cantidad_afectada: vacioANull(ficha.cantidad_afectada),
-            motivo: vacioANull(ficha.motivo), estado: ficha.estado, descripcion: vacioANull(ficha.descripcion),
+            motivo: vacioANull(ficha.motivo), estado, descripcion: vacioANull(ficha.descripcion),
             anexo_ensayos: vacioANull(ficha.anexo_ensayos), anexo_albaran: vacioANull(ficha.anexo_albaran),
             anexo_fotos: vacioANull(ficha.anexo_fotos), anexo_abono: vacioANull(ficha.anexo_abono),
             coste_producto: importe(ficha.coste_producto), detalle_producto: vacioANull(ficha.detalle_producto),
@@ -169,20 +201,42 @@ export function AperturaReclamaciones() {
         if (res.error || !res.data) { setGuardando(false); setError(mensajeError(res.error)); return }
         const id = res.data.id as string
 
-        // Circuito: se guardan los tramos con alguna fecha y se borran los vacíos
-        const conDatos = CIRCUITO.filter(c => ficha.circuito[c.codigo]?.fecha_envio || ficha.circuito[c.codigo]?.fecha_respuesta)
+        // Circuito: se guardan los tramos con alguna fecha o nota y se borran los vacíos
+        const conDatos = CIRCUITO.filter(c => ficha.circuito[c.codigo]?.fecha_envio || ficha.circuito[c.codigo]?.fecha_respuesta || ficha.circuito[c.codigo]?.notas.trim())
         const sinDatos = CIRCUITO.filter(c => !conDatos.includes(c)).map(c => c.codigo)
         if (conDatos.length) {
             const { error } = await supabase.from('reclamacion_circuito').upsert(conDatos.map(c => {
                 const t = ficha.circuito[c.codigo]
-                return { reclamacion_id: id, codigo: c.codigo, destino: c.destino, fecha_envio: vacioANull(t.fecha_envio), fecha_respuesta: vacioANull(t.fecha_respuesta), dias: diasEntre(t.fecha_envio, t.fecha_respuesta) }
+                return { reclamacion_id: id, codigo: c.codigo, destino: c.destino, fecha_envio: vacioANull(t.fecha_envio), fecha_respuesta: vacioANull(t.fecha_respuesta), dias: diasEntre(t.fecha_envio, t.fecha_respuesta), notas: vacioANull(t.notas) }
             }), { onConflict: 'reclamacion_id,codigo' })
             if (error) { setGuardando(false); setError(mensajeError(error)); return }
         }
         if (sinDatos.length) await supabase.from('reclamacion_circuito').delete().eq('reclamacion_id', id).in('codigo', sinDatos)
 
+        // Anexos: se quitan los marcados y se suben los nuevos
+        const fallos: string[] = []
+        const almacen = supabase.storage.from(BUCKET_RECLAMACIONES)
+        const archivos = async (carpeta: string, adj: Adjuntos, nombre: string) => {
+            if (adj.borrar.length) {
+                const { error } = await almacen.remove(adj.borrar)
+                if (error) fallos.push(`no se han podido quitar archivos de «${nombre}»`)
+            }
+            for (const f of adj.nuevos) {
+                const { error } = await almacen.upload(rutaArchivo(carpeta, f), f, { contentType: f.type || undefined })
+                if (error) fallos.push(`${f.name} (${mensajeError(error)})`)
+            }
+        }
+        for (const a of ANEXOS) await archivos(`${id}/${a.clave}`, ficha.adjuntos[a.clave], a.titulo)
+
         setGuardando(false)
         const num = ficha.numero
+        if (fallos.length) {
+            // La reclamación está guardada: se reabre para que se vea qué archivos faltan
+            await cargarLista()
+            await abrir(id)
+            setError(`Reclamación ${num} guardada, pero hay anexos o archivos que no se han podido guardar: ${fallos.join('; ')}.`)
+            return
+        }
         volver()
         await cargarLista()
         setAviso(`Reclamación ${num} guardada correctamente.`)
@@ -193,6 +247,9 @@ export function AperturaReclamaciones() {
         const { error } = await supabase.from('reclamaciones').delete().eq('id', ficha.id)
         setConfirmarBorrado(false)
         if (error) { setError(mensajeError(error)); return }
+        // Se borran también sus archivos adjuntos
+        const rutas = ANEXOS.flatMap(a => ficha.adjuntos[a.clave].existentes.map(x => x.ruta))
+        if (rutas.length) await supabase.storage.from(BUCKET_RECLAMACIONES).remove(rutas)
         volver()
         await cargarLista()
         setAviso('Reclamación eliminada.')
@@ -205,7 +262,6 @@ export function AperturaReclamaciones() {
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
     const cabecera = 'flex items-center gap-3 border-b border-[#e4e4e7] px-5 py-3'
     const numero = 'flex size-5 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-semibold text-[#52525b]'
-    const opcionesMotivo = [{ id: '-', label: 'Sin indicar' }, ...CIRCUITO.map(c => ({ id: c.tipologia, label: c.tipologia }))]
 
     return (
         <div className="w-full">
@@ -305,23 +361,24 @@ export function AperturaReclamaciones() {
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
                                 <TextField label="Nº Reclamación" placeholder="RE-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                 <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
-                                <AutocompleteCombobox label={<><span>Cliente / Razón social</span><span aria-hidden="true" className="text-destructive ml-0.5">*</span><span className="sr-only"> (obligatorio)</span></>} placeholder="Buscar cliente…" isRequired allowsCustomValue
-                                    errorMessage={errores.cliente} isInvalid={!!errores.cliente} emptyState="Ningún cliente coincide. Puedes escribir uno nuevo."
-                                    menuTrigger="focus" filterMode="external" items={filtrar(clientes, ficha.cliente)} getItemKey={c => c.id} getItemLabel={c => c.id}
-                                    inputValue={ficha.cliente} onInputChange={v => { if (v !== ficha.cliente) { campo('cliente')(v); if (ficha.lote) campo('lote')('') } }}
-                                    value={clientes.some(c => c.id === ficha.cliente) ? ficha.cliente : null} onChange={k => k !== null && campo('cliente')(String(k))} />
-                                <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder={ficha.cliente ? (lotesCliente.length ? 'Buscar lote del cliente…' : 'Este cliente no tiene lotes registrados') : 'Elige antes el cliente'}
-                                    isDisabled={!ficha.cliente.trim()} emptyState="Ningún lote de este cliente coincide."
-                                    menuTrigger="focus" filterMode="external" items={filtrar(lotesCliente, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
-                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{l.materia && <span className="text-xs text-[#71717a]">{l.materia}</span>}</span>}
+                                <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder="Buscar lote…"
+                                    emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
+                                    menuTrigger="focus" filterMode="external" items={filtrar(lotes, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
+                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{(l.materia || l.proveedor) && <span className="text-xs text-[#71717a]">{[l.materia, l.proveedor].filter(Boolean).join(' · ')}</span>}</span>}
                                     inputValue={ficha.lote} onInputChange={campo('lote')}
-                                    value={lotesCliente.some(l => l.id === ficha.lote) ? ficha.lote : null}
-                                    onChange={(k, l) => { if (k === null) return; campo('lote')(String(k)); if (!ficha.producto && l?.materia) campo('producto')(l.materia) }} />
+                                    value={lotes.some(l => l.id === ficha.lote) ? ficha.lote : null}
+                                    onChange={(k, l) => {
+                                        if (k === null) return
+                                        // El producto se cambia si estaba vacío o lo había puesto un lote; si lo escribiste a mano, se respeta
+                                        const puestoPorLote = lotes.some(x => x.materia && x.materia === ficha.producto)
+                                        campo('lote')(String(k))
+                                        if (l?.materia && (!ficha.producto.trim() || puestoPorLote)) campo('producto')(l.materia)
+                                    }} />
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
                                 <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
                                 <div className="sm:hidden"><Segmentado label="Estado" opciones={ESTADOS.map(e => ({ id: e, label: e }))} valor={ficha.estado} onChange={campo('estado')} /></div>
                                 <SelectField className="max-sm:hidden" label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={k => k !== null && campo('estado')(String(k))} />
-                                <SelectField label="Motivo" items={opcionesMotivo} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.motivo || '-'} onChange={k => campo('motivo')(k === null || k === '-' ? '' : String(k))} />
+                                <TextareaField label="Motivo" placeholder="Motivo de la reclamación…" className="sm:col-span-2" rows={2} value={ficha.motivo} onChange={campo('motivo')} />
                                 <TextareaField label="Descripción de la incidencia" placeholder="Qué ha pasado, dónde y cómo lo ha detectado el cliente…" className="sm:col-span-2" rows={3} value={ficha.descripcion} onChange={campo('descripcion')} />
                             </div>
                         </section>
@@ -332,7 +389,7 @@ export function AperturaReclamaciones() {
                             {/* Móvil: un bloque por departamento */}
                             <ul className="divide-y divide-[#f4f4f5] sm:hidden">
                                 {CIRCUITO.map(c => {
-                                    const t = ficha.circuito[c.codigo] ?? { fecha_envio: '', fecha_respuesta: '' }
+                                    const t = ficha.circuito[c.codigo] ?? tramoVacio()
                                     const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
                                     return (
                                         <li key={c.codigo} className="px-4 py-4">
@@ -351,6 +408,10 @@ export function AperturaReclamaciones() {
                                                 </label>
                                             </div>
                                             {dias !== null && dias !== undefined && <p className="mt-2 text-xs text-[#71717a]">Resuelto en <span className="font-semibold text-[#111111] tabular-nums">{dias} {dias === 1 ? 'día' : 'días'}</span></p>}
+                                            <div className="mt-2 flex items-center gap-2">
+                                                {botonNotas(c.codigo, c.destino)}
+                                                {t.notas && <p className="min-w-0 truncate text-xs text-[#71717a]">{t.notas}</p>}
+                                            </div>
                                         </li>
                                     )
                                 })}
@@ -358,11 +419,11 @@ export function AperturaReclamaciones() {
                             <div className="overflow-x-auto max-sm:hidden">
                                 <table className="w-full min-w-[760px] text-left text-[13px]">
                                     <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th></tr>
+                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th><th className="px-5 py-2.5"><span className="sr-only">Notas</span></th></tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                         {CIRCUITO.map(c => {
-                                            const t = ficha.circuito[c.codigo] ?? { fecha_envio: '', fecha_respuesta: '' }
+                                            const t = ficha.circuito[c.codigo] ?? tramoVacio()
                                             const dias = diasEntre(t.fecha_envio, t.fecha_respuesta)
                                             return (
                                                 <tr key={c.codigo}>
@@ -372,6 +433,7 @@ export function AperturaReclamaciones() {
                                                     <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
                                                     <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
                                                     <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
+                                                    <td className="w-10 text-right">{botonNotas(c.codigo, c.destino)}</td>
                                                 </tr>
                                             )
                                         })}
@@ -383,12 +445,14 @@ export function AperturaReclamaciones() {
 
                         {/* 3 */}
                         <section className={tarjeta}>
-                            <div className={cabecera}><span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2></div>
-                            <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
-                                <TextField label="Anexo 1 · Informe de ensayos específicos" placeholder="Código o referencia del documento" value={ficha.anexo_ensayos} onChange={campo('anexo_ensayos')} />
-                                <TextField label="Anexo 2 · Copia del albarán de reposición" placeholder="Código o referencia del documento" value={ficha.anexo_albaran} onChange={campo('anexo_albaran')} />
-                                <TextField label="Anexo 3 · Fotografías / Evidencias en obra" placeholder="Código o referencia del documento" value={ficha.anexo_fotos} onChange={campo('anexo_fotos')} />
-                                <TextField label="Anexo 4 · Abono o factura rectificativa" placeholder="Código o referencia del documento" value={ficha.anexo_abono} onChange={campo('anexo_abono')} />
+                            <div className={cabecera}>
+                                <span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2>                            </div>
+                            <div className="grid gap-4 p-5 sm:grid-cols-2">
+                                {ANEXOS.map((a, i) => (
+                                    <AnexoArchivos key={a.clave} numero={i + 1} titulo={a.titulo.split(' · ')[1]} valor={ficha.adjuntos[a.clave]}
+                                        onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })}
+                                        nota={ficha[a.campo]} onNota={campo(a.campo)} />
+                                ))}
                             </div>
                         </section>
 

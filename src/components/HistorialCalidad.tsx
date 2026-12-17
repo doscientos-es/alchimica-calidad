@@ -1,0 +1,219 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AutocompleteCombobox, SelectField } from '@doscientos/ui'
+import { supabase } from '../lib/auth'
+import { fechaCorta, mensajeError } from '../lib/datos'
+
+type Cambio = { campo: string; antes: unknown; despues: unknown }
+type Entrada = {
+    id: number; created_at: string; tipo: 'Lote' | 'No conformidad'; registro_id: string
+    referencia: string | null; accion: 'Creado' | 'Modificado' | 'Eliminado'; cambios: Cambio[]; usuario: string | null
+}
+type Opcion = { id: string; label: string; detalle?: string }
+
+const ETIQUETAS: Record<string, string> = {
+    // Lotes
+    producto_id: 'Producto', numero: 'Número', fecha_fabricacion: 'Fecha de fabricación', fabricante: 'Fabricante', tecnico: 'Técnico',
+    decision: 'Decisión', responsable: 'Responsable', fecha_revision: 'Fecha de revisión', observaciones: 'Observaciones',
+    // No conformidades
+    fecha_apertura: 'Fecha de apertura', area: 'Área', reclamacion_id: 'Reclamación', origen: 'Origen', descripcion: 'Descripción',
+    causa_raiz: 'Causa raíz', fecha_verificacion: 'Fecha de verificación', eficaz: 'Eficaz', evidencias: 'Evidencias',
+    area_fecha: 'Conformidad del área', calidad_fecha: 'Conformidad de Calidad', lote_id: 'Lote',
+}
+const etiqueta = (campo: string) =>
+    campo.startsWith('ensayo:') ? 'Ensayo ' + campo.slice(7)
+        : campo.startsWith('accion:') ? 'Acción correctora ' + campo.slice(7)
+            : ETIQUETAS[campo] ?? campo
+
+const valor = (v: unknown) => {
+    if (v === null || v === undefined || v === '') return '—'
+    if (typeof v === 'boolean') return v ? 'Sí' : 'No'
+    const s = String(v)
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? fechaCorta(s) : s
+}
+const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })
+const NOMBRE_ACCION = { Creado: 'Creado', Modificado: 'Modificado', Eliminado: 'Eliminado' } as const
+const enlace = (e: Entrada) => e.tipo === 'Lote' ? `/control-calidad?tab=lotes&lote=${e.registro_id}` : `/no-conformidad?id=${e.registro_id}`
+
+const POR_PAGINA = 100
+const TODOS = '*'
+const OPCIONES_TIPO = [{ id: TODOS, label: 'Todos' }, { id: 'Lote', label: 'Lotes' }, { id: 'No conformidad', label: 'No conformidades' }]
+const OPCIONES_ACCION = [{ id: TODOS, label: 'Todas' }, { id: 'Creado', label: 'Creado' }, { id: 'Modificado', label: 'Modificado' }, { id: 'Eliminado', label: 'Eliminado' }]
+const OPCIONES_PERIODO = [{ id: TODOS, label: 'Todo' }, { id: 'hoy', label: 'Hoy' }, { id: '7', label: 'Últimos 7 días' }, { id: '30', label: 'Últimos 30 días' }, { id: 'anio', label: 'Este año' }]
+const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** Primer día (AAAA-MM-DD) del periodo elegido, o '' si es "Todo". */
+function inicioPeriodo(periodo: string) {
+    if (periodo === TODOS) return ''
+    const d = new Date()
+    if (periodo === 'anio') return `${d.getFullYear()}-01-01`
+    d.setDate(d.getDate() - (periodo === 'hoy' ? 0 : periodo === '7' ? 6 : 29))
+    return diaLocal(d)
+}
+
+/** Historial de cambios de lotes y no conformidades, lo más reciente arriba. */
+export function HistorialCalidad({ lote, onQuitarLote }: {
+    /** Lote abierto desde su ficha: el buscador sale ya con ese lote elegido. */
+    lote: { id: string } | null
+    onQuitarLote: () => void
+}) {
+    const [entradas, setEntradas] = useState<Entrada[] | null>(null)
+    const [error, setError] = useState('')
+    // texto null = se muestra el nombre de la opción elegida
+    const [texto, setTexto] = useState<string | null>(lote ? null : '')
+    const [elegido, setElegido] = useState<string | null>(lote ? `Lote|${lote.id}` : null)
+    // Si llega otro lote desde su ficha, el buscador se rellena con él
+    const [loteAnterior, setLoteAnterior] = useState(lote?.id ?? null)
+    if ((lote?.id ?? null) !== loteAnterior) {
+        setLoteAnterior(lote?.id ?? null)
+        if (lote) { setElegido(`Lote|${lote.id}`); setTexto(null) }
+    }
+
+    // Al elegir un lote se ve también lo de sus no conformidades
+    const loteElegido = elegido?.startsWith('Lote|') ? elegido.slice(5) : null
+    const [delLote, setDelLote] = useState<{ id: string; ids: Set<string> } | null>(null)
+    useEffect(() => {
+        if (!supabase || !loteElegido) return
+        let vivo = true
+        supabase.from('no_conformidades').select('id').eq('lote_id', loteElegido).then(({ data: ncs }) => {
+            if (vivo) setDelLote({ id: loteElegido, ids: new Set((ncs ?? []).map(n => n.id as string)) })
+        })
+        return () => { vivo = false }
+    }, [loteElegido])
+    const ncsDelLote = loteElegido && delLote?.id === loteElegido ? delLote.ids : null
+    const [mostrar, setMostrar] = useState(POR_PAGINA)
+    const [tipo, setTipo] = useState<string>(TODOS)
+    const [accion, setAccion] = useState<string>(TODOS)
+    const [usuario, setUsuario] = useState<string>(TODOS)
+    const [periodo, setPeriodo] = useState<string>(TODOS)
+
+    useEffect(() => {
+        supabase?.from('historial').select('*').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(2000)
+            .then(({ data, error }) => {
+                if (error) { setError(mensajeError(error)); setEntradas([]); return }
+                setEntradas((data ?? []) as Entrada[])
+            })
+    }, [])
+
+    // Opciones del filtro: todos los lotes, todas las NC y cada lote o NC con historial
+    const registros = new Map<string, Opcion>()
+    for (const e of entradas ?? []) {
+        const id = `${e.tipo}|${e.registro_id}`
+        if (!registros.has(id)) registros.set(id, { id, label: `${e.tipo === 'Lote' ? 'Lote' : 'NC'} ${e.referencia ?? '—'}`, detalle: e.accion === 'Eliminado' ? 'Eliminado' : undefined })
+    }
+    const opciones: Opcion[] = [...registros.values()]
+        .filter(o => tipo === TODOS || o.id.startsWith(tipo + '|'))
+        .sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true }))
+    const opcionElegida = opciones.find(o => o.id === elegido)
+    const textoVisible = texto ?? opcionElegida?.label ?? ''
+    const q = textoVisible.trim().toLowerCase()
+    const opcionesVisibles = !q || opcionElegida?.label.toLowerCase() === q ? opciones : opciones.filter(o => o.label.toLowerCase().includes(q))
+    const usuarios = [...new Set((entradas ?? []).map(e => e.usuario || 'Sistema'))].sort((a, b) => a.localeCompare(b, 'es'))
+
+    // Al cambiar el buscador se deja de ir ligado al lote de la URL
+    const soltarLote = () => { if (lote) onQuitarLote() }
+    const hayFiltros = !!textoVisible || !!elegido || tipo !== TODOS || accion !== TODOS || usuario !== TODOS || periodo !== TODOS
+    const limpiar = () => { setTexto(''); setElegido(null); setTipo(TODOS); setAccion(TODOS); setUsuario(TODOS); setPeriodo(TODOS); setMostrar(POR_PAGINA); soltarLote() }
+    const filtro = <T,>(set: (v: T) => void) => (v: T) => { set(v); setMostrar(POR_PAGINA) }
+
+    // Filtros de los desplegables; después, la opción elegida o el texto escrito en cualquier parte de la entrada
+    const desde = inicioPeriodo(periodo)
+    const visibles = (entradas ?? []).filter(e => {
+        if (tipo !== TODOS && e.tipo !== tipo) return false
+        if (accion !== TODOS && e.accion !== accion) return false
+        if (usuario !== TODOS && (e.usuario || 'Sistema') !== usuario) return false
+        if (desde && diaLocal(new Date(e.created_at)) < desde) return false
+        if (opcionElegida) {
+            const [a, b] = opcionElegida.id.split('|')
+            if (e.tipo === a && e.registro_id === b) return true
+            // Un lote elegido incluye sus no conformidades
+            return a === 'Lote' && e.tipo === 'No conformidad' && !!ncsDelLote?.has(e.registro_id)
+        }
+        if (!q) return true
+        return [e.tipo, e.referencia, NOMBRE_ACCION[e.accion], e.usuario, fecha(e.created_at), ...e.cambios.flatMap(c => [etiqueta(c.campo), valor(c.antes), valor(c.despues)])]
+            .join(' ').toLowerCase().includes(q)
+    })
+
+    const pagina = visibles.slice(0, mostrar)
+
+    const colorAccion = { Creado: 'bg-[#ecfdf3] text-[#067647]', Modificado: 'bg-[#eff4ff] text-[#1d4ed8]', Eliminado: 'bg-[#fde9e8] text-[#b42318]' }
+
+    return (
+        <section className="overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e4e7] px-5 py-3">
+                <h2 className="text-[13px] font-semibold">Historial de cambios <span className="font-normal text-[#71717a]">· lotes y no conformidades</span></h2>
+                <span className="text-xs text-[#71717a] tabular-nums">{visibles.length} {visibles.length === 1 ? 'cambio' : 'cambios'}</span>
+            </div>
+            <div className="flex flex-wrap items-end gap-3 border-b border-[#e4e4e7] bg-[#fafafa] px-5 py-3">
+                <AutocompleteCombobox label="Buscar" placeholder="Lote, NC, usuario, campo…" className="w-full sm:min-w-44 sm:flex-1" allowsCustomValue
+                    menuTrigger="focus" filterMode="external" emptyState="Ningún lote ni no conformidad coincide."
+                    items={opcionesVisibles} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    renderItem={o => <span className="flex items-center justify-between gap-3"><span>{o.label}</span>{o.detalle && <span className="text-xs text-[#71717a]">{o.detalle}</span>}</span>}
+                    inputValue={textoVisible}
+                    onInputChange={v => { if (v === textoVisible) return; setTexto(v); setMostrar(POR_PAGINA); if (elegido && v !== opcionElegida?.label) { setElegido(null); soltarLote() } }}
+                    value={opcionElegida ? elegido : null}
+                    onChange={k => { if (k === elegido) return; setElegido(k === null ? null : String(k)); setTexto(null); setMostrar(POR_PAGINA); soltarLote() }} />
+                <SelectField label="Tipo" className="w-[calc(50%-0.375rem)] sm:w-36" items={OPCIONES_TIPO} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={tipo} onChange={k => { filtro(setTipo)(k === null ? TODOS : String(k)); setElegido(null); setTexto(''); soltarLote() }} />
+                <SelectField label="Acción" className="w-[calc(50%-0.375rem)] sm:w-32" items={OPCIONES_ACCION} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={accion} onChange={k => filtro(setAccion)(k === null ? TODOS : String(k))} />
+                <SelectField label="Usuario" className="w-full sm:w-40" items={[{ id: TODOS, label: 'Todos' }, ...usuarios.map(u => ({ id: u, label: u }))]} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={usuario} onChange={k => filtro(setUsuario)(k === null ? TODOS : String(k))} />
+                <SelectField label="Periodo" className="w-full sm:w-40" items={OPCIONES_PERIODO} getItemKey={o => o.id} getItemLabel={o => o.label}
+                    value={periodo} onChange={k => filtro(setPeriodo)(k === null ? TODOS : String(k))} />
+                {hayFiltros && (
+                    <button type="button" onClick={limpiar} className="h-9 cursor-pointer rounded-md px-2 text-[13px] font-medium text-[#71717a] transition hover:bg-[#f4f4f5] hover:text-[#111111]">
+                        Limpiar filtros
+                    </button>
+                )}
+            </div>
+            {error && <p className="border-b border-[#f4f4f5] bg-[#fde9e8] px-5 py-2.5 text-sm text-[#b42318]">{error}</p>}
+            {(!entradas || (loteElegido && !ncsDelLote)) && <div className="space-y-2 p-5" aria-label="Cargando historial">{[0, 1, 2].map(i => <div key={i} className="h-14 animate-pulse rounded-md bg-[#f4f4f5]" />)}</div>}
+            {entradas && (!loteElegido || ncsDelLote) && !visibles.length && <p className="px-5 py-10 text-center text-sm text-[#71717a]">{entradas.length ? 'Ningún cambio coincide con el filtro.' : 'Todavía no hay cambios registrados.'}</p>}
+
+            {pagina.length > 0 && (!loteElegido || ncsDelLote) && (
+                    <ol>
+                        {pagina.map(e => (
+                            <li key={e.id} className="flex gap-4 border-b border-[#f4f4f5] px-5 py-3.5 last:border-b-0">
+                                <span className="w-20 shrink-0 pt-0.5 text-xs leading-snug text-[#71717a] tabular-nums">{fecha(e.created_at)}<br />{hora(e.created_at)}</span>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+                                        <span className="rounded bg-[#f4f4f5] px-1.5 py-0.5 text-[11px] font-medium text-[#52525b]">{e.tipo === 'Lote' ? 'Lote' : 'No conformidad'}</span>
+                                        {e.accion === 'Eliminado'
+                                            ? <span className="font-semibold">{e.referencia ?? '—'}</span>
+                                            : <Link to={enlace(e)} className="font-semibold hover:text-[#e1251b] hover:underline">{e.referencia ?? '—'}</Link>}
+                                        <span className={'rounded px-1.5 py-0.5 text-[11px] font-medium ' + colorAccion[e.accion]}>{NOMBRE_ACCION[e.accion]}</span>
+                                        <span className="text-[#71717a]">por {e.usuario || 'Sistema'}</span>
+                                    </div>
+                                    {e.cambios.length > 0 && (
+                                        <ul className="mt-2 space-y-1 text-[13px]">
+                                            {e.cambios.map(c => (
+                                                <li key={c.campo} className="flex flex-wrap gap-x-1.5">
+                                                    <span className="text-[#52525b]">{etiqueta(c.campo)}:</span>
+                                                    {e.accion === 'Creado' && (c.antes === null || c.antes === undefined)
+                                                        ? <span className="break-words font-medium">{valor(c.despues)}</span>
+                                                        : <>
+                                                            <span className="break-words text-[#71717a] line-through decoration-[#d4d4d8]">{valor(c.antes)}</span>
+                                                            <span className="text-[#a1a1aa]" aria-label="pasa a">→</span>
+                                                            <span className="break-words font-medium">{valor(c.despues)}</span>
+                                                        </>}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                            </li>
+                        ))}
+                    </ol>
+            )}
+
+            {visibles.length > mostrar && (
+                <div className="border-t border-[#f4f4f5] px-5 py-3 text-center">
+                    <button type="button" className="cursor-pointer text-[13px] font-medium text-[#52525b] hover:text-[#111111]" onClick={() => setMostrar(m => m + POR_PAGINA)}>
+                        Ver más ({visibles.length - mostrar} restantes)
+                    </button>
+                </div>
+            )}
+        </section>
+    )
+}

@@ -90,24 +90,13 @@ export function AsistenteProveedores() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Proveedores y lotes ya registrados, para elegirlos en un desplegable
-    const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
+    // Proveedores ya registrados, para elegirlos en un desplegable
+    const [recepciones, setRecepciones] = useState<{ proveedor: string }[]>([])
     useEffect(() => {
-        supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
+        supabase?.from('evaluaciones_proveedor').select('proveedor').order('fecha_recepcion', { ascending: false })
             .then(({ data }) => setRecepciones(data ?? []))
-        // Todos los lotes de Control de Calidad, con su producto
-        supabase?.from('lotes').select('numero, productos(nombre)').order('created_at', { ascending: false })
-            .then(({ data }) => setLotesCalidad((data ?? []).map(l => ({ numero: l.numero as string, producto: (l.productos as unknown as { nombre: string } | null)?.nombre ?? null }))))
     }, [ficha?.id])
-    const [lotesCalidad, setLotesCalidad] = useState<{ numero: string; producto: string | null }[]>([])
     const proveedores = [...new Set(recepciones.map(r => r.proveedor.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map(c => ({ id: c }))
-    // Lotes de Control de Calidad + lotes ya registrados de este proveedor (sin repetir)
-    const lotesProveedor = ficha ? [...new Map([
-        ...lotesCalidad.map(l => [l.numero, { id: l.numero, materia: l.producto }] as const),
-        ...recepciones
-            .filter(r => r.lote_proveedor && r.proveedor.trim().toLowerCase() === ficha.proveedor.trim().toLowerCase())
-            .map(r => [r.lote_proveedor!, { id: r.lote_proveedor!, materia: r.materia_prima }] as const),
-    ]).values()] : []
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
     // Proveedor: buscar uno existente o añadir uno nuevo (se crea al guardar la recepción)
     const NUEVO = '\u0000nuevo'
@@ -294,13 +283,7 @@ export function AsistenteProveedores() {
                                         ? <span className="inline-flex items-center gap-1 text-[#166534]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Proveedor existente</span>
                                         : <span className="inline-flex items-center gap-1 text-[#e1251b]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Nuevo proveedor</span>)
                                         : 'Busca uno existente o escribe un nombre nuevo'} />
-                                <AutocompleteCombobox label="Nº Lote del proveedor" placeholder={lotesProveedor.length ? 'Buscar o escribir lote…' : 'Ej.: 2611-A'} allowsCustomValue menuTrigger="focus" filterMode="external"
-                                    emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
-                                    items={filtrar(lotesProveedor, ficha.lote_proveedor)} getItemKey={l => l.id} getItemLabel={l => l.id}
-                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{l.materia && <span className="text-xs text-[#71717a]">{l.materia}</span>}</span>}
-                                    inputValue={ficha.lote_proveedor} onInputChange={campo('lote_proveedor')}
-                                    value={lotesProveedor.some(l => l.id === ficha.lote_proveedor) ? ficha.lote_proveedor : null}
-                                    onChange={(k, l) => { if (k === null) return; campo('lote_proveedor')(String(k)); if (!ficha.materia_prima && l?.materia) campo('materia_prima')(l.materia) }} />
+                                <TextField label="Nº Lote del proveedor" placeholder="Ej.: 2611-A" value={ficha.lote_proveedor} onChange={campo('lote_proveedor')} />
                                 <TextField label="Materia prima / Producto" placeholder="Ej: Isocianato / Envases" value={ficha.materia_prima} onChange={campo('materia_prima')} />
                                 <TextField label="Nº Albarán / Factura / Pedido" placeholder="Ej.: ALB-48213" value={ficha.albaran} onChange={campo('albaran')} />
                                 <TextField label="Cantidad recibida (Kg/L/Uds)" placeholder="Ej.: 1.000 kg" value={ficha.cantidad} onChange={campo('cantidad')} />

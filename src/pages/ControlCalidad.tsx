@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
+import { HistorialCalidad } from '../components/HistorialCalidad'
 
 type Test = { id: string; name: string; unit: string; min: string; max: string; method: string }
 type Product = { id: string; name: string; code: string; family: string; version: string; tests: Test[] }
@@ -22,8 +23,13 @@ type Batch = {
     reviewDate: string
     notes: string
 }
-type Db = { products: Product[]; batches: Batch[] }
-type Tab = 'inicio' | 'productos' | 'lotes'
+// No conformidad abierta a partir de un lote rechazado o bloqueado
+// conforme: la NC tiene al menos una conformidad (área o Calidad).
+// foto: resultados del lote cuando se dio la conformidad ({ especificación: [inicial, comprobación] }).
+// La conformidad solo cubre esos resultados: si luego cambia o aparece uno que falla, ya no vale.
+type NcLote = { id: string; numero: string; loteId: string; conforme: boolean; foto: Record<string, [number | null, number | null]> | null }
+type Db = { products: Product[]; batches: Batch[]; ncs: NcLote[] }
+type Tab = 'inicio' | 'productos' | 'lotes' | 'historial'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
 
 const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
@@ -31,12 +37,13 @@ const numeroONull = (v: string) => (v.trim() === '' ? null : Number(v))
 
 /** Lee de Supabase productos, especificaciones, lotes y resultados, y los junta en una estructura cómoda. */
 async function leerDb(): Promise<{ db: Db; error: string }> {
-    if (!supabase) return { db: { products: [], batches: [] }, error: 'Falta la configuración de Supabase.' }
-    const [p, e, l, r] = await Promise.all([
+    if (!supabase) return { db: { products: [], batches: [], ncs: [] }, error: 'Falta la configuración de Supabase.' }
+    const [p, e, l, r, nc] = await Promise.all([
         supabase.from('productos').select('*').order('nombre'),
         supabase.from('especificaciones').select('*').order('orden'),
         supabase.from('lotes').select('*').order('created_at', { ascending: false }),
         supabase.from('resultados_ensayo').select('*'),
+        supabase.from('no_conformidades').select('id, numero, lote_id, area_fecha, calidad_fecha, resultados_conformidad').not('lote_id', 'is', null).order('created_at'),
     ])
     const fallo = p.error ?? e.error ?? l.error ?? r.error
     const products: Product[] = (p.data ?? []).map(x => ({
@@ -58,7 +65,8 @@ async function leerDb(): Promise<{ db: Db; error: string }> {
             notes: texto(x.observaciones),
         }
     })
-    return { db: { products, batches }, error: fallo ? mensajeError(fallo) : '' }
+    const ncs: NcLote[] = (nc.data ?? []).map(x => ({ id: x.id, numero: x.numero, loteId: x.lote_id, conforme: !!(x.area_fecha || x.calidad_fecha), foto: x.resultados_conformidad ?? null }))
+    return { db: { products, batches, ncs }, error: fallo ? mensajeError(fallo) : '' }
 }
 
 export function ControlCalidad() {
@@ -71,11 +79,12 @@ export function ControlCalidad() {
         supabase?.auth.getUser().then(({ data }) => setMiEmail(data.user?.email ?? ''))
     }, [])
     const [params, setParams] = useSearchParams()
+    const navigate = useNavigate()
     const [db, setDb] = useState<Db | null>(null)
     // La pestaña y la ficha abierta viven en la URL (?tab=lotes&lote=…), así
     // sobreviven a recargar la página y la cabecera puede mostrarlas.
     const tabUrl = params.get('tab')
-    const tab: Tab = tabUrl === 'productos' || tabUrl === 'lotes' ? tabUrl : 'inicio'
+    const tab: Tab = tabUrl === 'productos' || tabUrl === 'lotes' || tabUrl === 'historial' ? tabUrl : 'inicio'
     const setTab = (t: Tab) => setParams(t === 'inicio' ? {} : { tab: t })
     const [editProduct, setEditProduct] = useState<string | null>(null)
     const [productDraft, setProductDraft] = useState<Product | null>(null)
@@ -114,20 +123,32 @@ export function ControlCalidad() {
                 ? 'No conforme'
                 : 'Conforme'
 
-    const batchStatus = (b: Pick<Batch, 'productId' | 'results' | 'rechecks'>) => {
+    const batchStatus = (b: Pick<Batch, 'productId' | 'results' | 'rechecks'> & { id?: string }) => {
         const p = product(b.productId)
         if (!p) return 'Sin producto'
-        if (!p.tests.length) return 'Sin especificaciones'
+        // Ensayos que impiden aprobar (sin rellenar, o fuera de rango sin comprobación buena)
+        const problemas: Test[] = []
         let pending = false, nonconform = false, review = false
         for (const t of p.tests) {
             const initial = testState(t, b.results?.[t.id])
-            if (initial === 'Pendiente') { pending = true; continue }
+            if (initial === 'Pendiente') { pending = true; problemas.push(t); continue }
             if (initial === 'No conforme') {
                 const check = testState(t, b.rechecks?.[t.id])
-                if (check === 'Pendiente' || check === 'No conforme') nonconform = true
+                if (check === 'Pendiente' || check === 'No conforme') { nonconform = true; problemas.push(t) }
                 else review = true
             }
         }
+        // Lote con una NC a la que ya se ha dado conformidad: se da por conforme, pero solo
+        // si los ensayos con problemas siguen igual que cuando se dio (la foto de la NC).
+        // Un resultado cambiado o nuevo que falla después ya no queda cubierto.
+        const num = (v: string | number | null | undefined) => (v === undefined || v === null || v === '' ? null : Number(v))
+        const cubierto = (n: NcLote) => !!n.foto && problemas.every(t => {
+            const [fi, fc] = n.foto![t.id] ?? [null, null]
+            return num(b.results?.[t.id]) === num(fi) && num(b.rechecks?.[t.id]) === num(fc)
+        })
+        if (b.id && db?.ncs.some(n => n.loteId === b.id && n.conforme && cubierto(n))) return 'Conforme'
+        // Producto sin especificaciones: no hay ensayos con los que dar el lote por bueno
+        if (!p.tests.length) return 'No conforme'
         return pending ? 'Incompleto' : nonconform ? 'No conforme' : review ? 'Revisión necesaria' : 'Conforme'
     }
 
@@ -303,6 +324,27 @@ export function ControlCalidad() {
         }
         if (vacios.length) await supabase.from('resultados_ensayo').delete().eq('lote_id', loteId).in('especificacion_id', vacios)
 
+        // Rechazado o Bloqueado sin NC todavía: se abre una ficha de no conformidad nueva, ligada al lote y su producto
+        if (batchDraft.decision === 'Rechazado' || batchDraft.decision === 'Bloqueado') {
+            const { data: existentes } = await supabase.from('no_conformidades').select('id').eq('lote_id', loteId).limit(1)
+            if (existentes?.length) {
+                // Si se ha cambiado el producto del lote, la NC sigue al producto correcto
+                await supabase.from('no_conformidades').update({ producto_id: batchDraft.productId }).eq('lote_id', loteId)
+            } else {
+                const prod = product(batchDraft.productId)
+                const fallidos = tests.filter(t => testState(t, batchDraft.results[t.id] ?? '') === 'No conforme' && testState(t, batchDraft.rechecks[t.id] ?? '') !== 'Conforme')
+                    .map(t => `${t.name}: ${batchDraft.results[t.id]}${t.unit ? ' ' + t.unit : ''} (límites ${t.min || '—'} – ${t.max || '—'})`)
+                const descripcion = [
+                    `Lote ${number} de ${prod?.name ?? 'producto'}${prod?.code ? ' (' + prod.code + ')' : ''} ${batchDraft.decision.toLowerCase()} en control de calidad.`,
+                    fallidos.length ? 'Ensayos no conformes:\n- ' + fallidos.join('\n- ') : '',
+                    batchDraft.notes.trim() ? 'Observaciones del lote: ' + batchDraft.notes.trim() : '',
+                ].filter(Boolean).join('\n\n')
+                setGuardando(false)
+                navigate(`/no-conformidad?lote=${loteId}`, { state: { descripcion } })
+                return
+            }
+        }
+
         setGuardando(false)
         const num = batchDraft.number.trim()
         closeBatch()
@@ -332,7 +374,7 @@ export function ControlCalidad() {
         const w = window.open('', '_blank')
         if (!w) { setError('Permite ventanas emergentes para imprimir.'); return }
         // La ficha se abre en una ventana aparte sin Tailwind, por eso lleva su propio CSS.
-        w.document.write('<html><head><title>Control lote ' + esc(saved.number) + '</title><style>body{font:14px Arial;padding:30px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px;text-align:left}h1{color:#111111}</style></head><body><h1>ALCHIBESA · Control de calidad</h1><h2>' + esc(sp.name) + ' · Lote ' + esc(saved.number) + '</h2><p>Fabricación: ' + esc(fechaCorta(saved.date)) + ' | Fabricante: ' + esc(saved.manufacturer) + ' | Técnico: ' + esc(saved.operator) + '</p><p>Versión de especificación: ' + esc(sp.version || '—') + '</p><table><tr><th>Ensayo</th><th>Mín.</th><th>Máx.</th><th>Inicial</th><th>Estado inicial</th><th>Comprobación</th><th>Estado comprobación</th><th>Unidad</th></tr>' + rows + '</table><p><b>Evaluación:</b> ' + esc(batchStatus(saved)) + ' | <b>Decisión:</b> ' + esc(saved.decision) + '</p><p><b>Responsable de la liberación:</b> ' + esc(saved.reviewer || '—') + ' | <b>Fecha:</b> ' + esc(fechaCorta(saved.reviewDate)) + '</p><p><b>Observaciones:</b> ' + esc(saved.notes) + '</p></body></html>')
+        w.document.write('<html><head><title>Control lote ' + esc(saved.number) + '</title><style>body{font:14px Arial;padding:30px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px;text-align:left}h1{color:#111111}</style></head><body><h1>ALCHIBESA · Control de calidad</h1><h2>' + esc(sp.name) + ' · Lote ' + esc(saved.number) + '</h2><p>Fabricación: ' + esc(fechaCorta(saved.date)) + ' | Fabricante: ' + esc(saved.manufacturer) + ' | Técnico: ' + esc(saved.operator) + '</p><p>Versión de especificación: ' + esc(sp.version || '—') + '</p><table><tr><th>Ensayo</th><th>Mín.</th><th>Máx.</th><th>Inicial</th><th>Estado inicial</th><th>Comprobación</th><th>Estado comprobación</th><th>Unidad</th></tr>' + rows + '</table><p><b>Evaluación:</b> ' + esc(batchStatus(saved)) + ' | <b>Decisión:</b> ' + esc(saved.decision) + '</p><p><b>Responsable:</b> ' + esc(saved.reviewer || '—') + ' | <b>Fecha:</b> ' + esc(fechaCorta(saved.reviewDate)) + '</p><p><b>Observaciones:</b> ' + esc(saved.notes) + '</p></body></html>')
         w.document.close()
         w.focus()
         setTimeout(() => w.print(), 250)
@@ -391,13 +433,27 @@ export function ControlCalidad() {
             )}
 
             <div className={(fichaProducto || fichaLote ? 'mt-6 ' : '') + 'print:m-0'}>
-                <nav className={(fichaProducto || fichaLote ? 'hidden ' : '') + 'mb-5 grid grid-cols-3 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden'}>
+                <nav className={(fichaProducto || fichaLote ? 'hidden ' : '') + 'mb-5 grid grid-cols-4 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden'}>
                     <button type="button" className={pestaña('inicio')} onClick={() => setTab('inicio')}>Resumen</button>
                     <button type="button" className={pestaña('productos')} onClick={() => setTab('productos')}><span className="sm:hidden">Productos</span><span className="hidden sm:inline">Productos y especificaciones</span></button>
                     <button type="button" className={pestaña('lotes')} onClick={() => setTab('lotes')}><span className="sm:hidden">Lotes</span><span className="hidden sm:inline">Lotes y ensayos</span></button>
+                    <button type="button" className={pestaña('historial')} onClick={() => setTab('historial')}>Historial</button>
+                    {fichaLote && editBatch && editBatch !== 'new' && (
+                        <button type="button" className={btnSecundario + ' mb-2 ml-auto self-center max-sm:hidden'}
+                            onClick={() => { limpiarMensajes(); setEditBatch(null); setBatchDraft(null); setParams({ tab: 'historial', lote: editBatch }) }}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></svg>
+                            Historial del lote
+                        </button>
+                    )}
                 </nav>
 
-                {!db && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
+                {/* ---------- HISTORIAL ---------- */}
+                {tab === 'historial' && (
+                    <HistorialCalidad lote={loteUrl ? { id: loteUrl } : null}
+                        onQuitarLote={() => setParams({ tab: 'historial' })} />
+                )}
+
+                {!db && tab !== 'historial' && <div className="space-y-3" aria-label="Cargando datos">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded-md bg-white" />)}</div>}
 
                 {/* ---------- RESUMEN ---------- */}
                 {db && tab === 'inicio' && (
@@ -774,13 +830,26 @@ export function ControlCalidad() {
                                 <p className="mt-4 text-xs text-[#71717a]">Si el ensayo inicial es no conforme, se habilita su repetición. Se conservan ambos resultados. Una repetición conforme exige revisión y justificación antes de liberar el lote.</p>
 
                                 <h3 className="mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
+                                {(() => {
+                                    const ncsLote = db?.ncs.filter(n => n.loteId === batchDraft.id) ?? []
+                                    if (ncsLote.length) return (
+                                        <p className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-[#f5c2bf] bg-[#fde9e8] px-3 py-2 text-sm text-[#b4231a]">
+                                            No conformidad de este lote:
+                                            {ncsLote.map(n => <Link key={n.id} to={`/no-conformidad?id=${n.id}`} className="font-semibold underline">{n.numero}</Link>)}
+                                        </p>
+                                    )
+                                    if (batchDraft.decision === 'Rechazado' || batchDraft.decision === 'Bloqueado') return (
+                                        <p className="mb-4 rounded-md border border-[#f5c2bf] bg-[#fde9e8] px-3 py-2 text-sm text-[#b4231a]">Al guardar se abrirá una ficha de no conformidad nueva ligada a este lote y su producto.</p>
+                                    )
+                                    return null
+                                })()}
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
                                     <div className="sm:hidden"><Segmentado label="Decisión" opciones={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d, label: d }))} valor={batchDraft.decision} onChange={cambiarDecision} /></div>
                                     <SelectField className="max-sm:hidden" label="Decisión" items={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d }))} getItemKey={d => d.id} getItemLabel={d => d.id}
                                         value={batchDraft.decision} onChange={k => k !== null && cambiarDecision(String(k))} />
-                                    <TextField label="Responsable de la liberación" disabled={batchDraft.decision === 'Pendiente'} placeholder={batchDraft.decision === 'Pendiente' ? 'Sin decisión todavía' : miEmail}
+                                    <TextField label="Responsable" disabled={batchDraft.decision === 'Pendiente'} placeholder={batchDraft.decision === 'Pendiente' ? 'Sin decisión todavía' : miEmail}
                                         description={batchDraft.decision === 'Pendiente' ? undefined : 'Si lo dejas vacío, se pone tu correo.'} value={batchDraft.reviewer} onChange={setBatchField('reviewer')} />
-                                    <TextField label="Fecha de liberación" type="date" disabled={batchDraft.decision === 'Pendiente'}
+                                    <TextField label="Fecha" type="date" disabled={batchDraft.decision === 'Pendiente'}
                                         description={batchDraft.decision === 'Pendiente' ? undefined : 'Si la dejas vacía, se pone la de hoy.'} value={batchDraft.reviewDate} onChange={setBatchField('reviewDate')} />
                                     <TextareaField label="Observaciones / incidencias / acciones correctivas" placeholder="Justificación de la decisión, incidencias o acciones tomadas…" className="col-span-full" rows={3} value={batchDraft.notes} onChange={setBatchField('notes')} />
                                 </div>
