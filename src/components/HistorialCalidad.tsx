@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { AutocompleteCombobox, SelectField } from '@doscientos/ui'
+import { AutocompleteCombobox, Button, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, SelectField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { fechaCorta, hoy, mensajeError } from '../lib/datos'
 
@@ -60,7 +61,7 @@ const celda = (v: string) => {
     return '"' + v.replace(/"/g, '""') + '"'
 }
 /** Descarga las entradas en un CSV para Excel, con una fila por cada dato cambiado. */
-function exportar(entradas: Entrada[]) {
+function exportarExcel(entradas: Entrada[]) {
     const filas = [['Fecha', 'Hora', 'Tipo', 'Lote / NC', 'Acción', 'Usuario', 'Dato', 'Antes', 'Después']]
     for (const e of entradas) {
         const base = [fecha(e.created_at), hora(e.created_at), e.tipo, e.referencia ?? '', NOMBRE_ACCION[e.accion], e.usuario || 'Sistema']
@@ -74,6 +75,41 @@ function exportar(entradas: Entrada[]) {
     a.download = `alchibesa_historial_${hoy()}.csv`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** Documento para imprimir o guardar en PDF: solo se ve en papel. */
+function HistorialImpreso({ entradas, filtros, momento }: { entradas: Entrada[]; filtros: string; momento: string }) {
+    return (
+        <div className="hidden text-[11px] leading-snug text-[#111111] print:block" data-historial-impreso>
+            <header className="mb-4 flex items-start justify-between gap-6 border-b border-[#111111] pb-3">
+                <img src="/logo.svg" alt="ALCHIBESA Building Chemicals" className="h-9 w-auto" />
+                <div className="text-right">
+                    <p className="text-sm font-semibold">Historial de cambios</p>
+                    <p>Lotes y no conformidades</p>
+                </div>
+            </header>
+            <p><span className="font-semibold">Filtros:</span> {filtros}</p>
+            <p className="mb-4"><span className="font-semibold">Generado:</span> {momento} · {entradas.length} {entradas.length === 1 ? 'cambio' : 'cambios'}</p>
+            <table className="w-full table-fixed border-collapse text-left [&_:is(th,td)]:border-b [&_:is(th,td)]:border-[#d4d4d8] [&_:is(th,td)]:px-1.5 [&_:is(th,td)]:py-1.5 [&_:is(th,td)]:align-top">
+                <thead><tr><th className="w-[12%]">Fecha</th><th className="w-[16%]">Lote / NC</th><th className="w-[12%]">Acción</th><th className="w-[18%]">Usuario</th><th>Datos</th></tr></thead>
+                <tbody>
+                    {entradas.map(e => (
+                        <tr key={e.id}>
+                            <td className="tabular-nums">{fecha(e.created_at)}<br />{hora(e.created_at)}</td>
+                            <td><span className="font-semibold">{e.referencia ?? '—'}</span><br />{e.tipo}</td>
+                            <td>{NOMBRE_ACCION[e.accion]}</td>
+                            <td className="break-words [overflow-wrap:anywhere]">{e.usuario || 'Sistema'}</td>
+                            <td className="[overflow-wrap:anywhere]">
+                                {e.cambios.length ? e.cambios.map(c => (
+                                    <div key={c.campo}>{etiqueta(c.campo)}: {e.accion === 'Creado' && (c.antes === null || c.antes === undefined) ? '' : `${valor(c.antes)} → `}<span className="font-semibold">{valor(c.despues)}</span></div>
+                                )) : '—'}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    )
 }
 
 /** Historial de cambios de lotes y no conformidades, lo más reciente arriba. */
@@ -162,17 +198,48 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
     const listo = !!entradas && (!loteElegido || !!ncsDelLote)
     const pagina = visibles.slice(0, mostrar)
 
+    // PDF: se monta el documento con todo lo filtrado (no solo la página visible) y se abre la ventana de imprimir
+    const [impreso, setImpreso] = useState<{ entradas: Entrada[]; filtros: string; momento: string } | null>(null)
+    const exportarPdf = async () => {
+        const nombre = (lista: { id: string; label: string }[], id: string) => lista.find(o => o.id === id)?.label ?? id
+        const filtros = [
+            opcionElegida ? opcionElegida.label + (loteElegido ? ' y sus no conformidades' : '') : q && `Texto «${textoVisible.trim()}»`,
+            tipo !== TODOS && nombre(OPCIONES_TIPO, tipo),
+            accion !== TODOS && 'Acción: ' + nombre(OPCIONES_ACCION, accion),
+            usuario !== TODOS && 'Usuario: ' + usuario,
+            periodo !== TODOS && nombre(OPCIONES_PERIODO, periodo),
+        ].filter(Boolean).join(' · ') || 'Ninguno (historial completo)'
+        const ahora = new Date().toISOString()
+        // El menú bloquea el desplazamiento mientras se cierra, y así solo se imprimiría la primera hoja
+        await new Promise(r => setTimeout(r, 350))
+        flushSync(() => setImpreso({ entradas: visibles, filtros, momento: `${fecha(ahora)} ${hora(ahora)}` }))
+        await document.querySelector<HTMLImageElement>('[data-historial-impreso] img')?.decode().catch(() => undefined)
+        // El título de la página es el nombre que propone el navegador para el PDF
+        const titulo = document.title
+        window.addEventListener('afterprint', () => { document.title = titulo; setImpreso(null) }, { once: true })
+        document.title = `alchibesa_historial_${hoy()}`
+        window.print()
+    }
+
     const colorAccion = { Creado: 'bg-[#ecfdf3] text-[#067647]', Modificado: 'bg-[#eff4ff] text-[#1d4ed8]', Eliminado: 'bg-[#fde9e8] text-[#b42318]' }
 
     return (
-        <section className="overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+        <>
+        {impreso && <HistorialImpreso {...impreso} />}
+        <section className={'overflow-hidden rounded-md border border-[#e4e4e7] bg-white' + (impreso ? ' print:hidden' : '')}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e4e7] px-5 py-3">
                 <h2 className="text-[13px] font-semibold">Historial de cambios <span className="font-normal text-[#71717a]">· lotes y no conformidades</span></h2>
-                <button type="button" onClick={() => exportar(visibles)} disabled={!listo || !visibles.length} title="Descarga para Excel los cambios que se ven, con los filtros aplicados"
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111] disabled:pointer-events-none disabled:opacity-50 print:hidden">
-                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                    Exportar
-                </button>
+                <DropdownMenuTrigger>
+                    <Button variant="outline" size="sm" isDisabled={!listo || !visibles.length} className="print:hidden">
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                        Exportar
+                        <svg className="size-3.5 text-[#71717a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </Button>
+                    <DropdownMenuContent placement="bottom end" aria-label="Exportar el historial">
+                        <DropdownMenuItem onPress={() => exportarExcel(visibles)}>Excel (CSV)</DropdownMenuItem>
+                        <DropdownMenuItem onPress={exportarPdf}>PDF / Imprimir</DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenuTrigger>
             </div>
             <div className="flex flex-wrap items-end gap-3 border-b border-[#e4e4e7] bg-[#fafafa] px-5 py-3">
                 <AutocompleteCombobox label="Buscar" placeholder="Lote, NC, usuario, campo…" className="w-full sm:min-w-44 sm:flex-1" allowsCustomValue
@@ -245,5 +312,6 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
                 </div>
             )}
         </section>
+        </>
     )
 }
