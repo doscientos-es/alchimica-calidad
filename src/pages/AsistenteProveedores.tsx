@@ -194,7 +194,7 @@ export function AsistenteProveedores() {
             {!ficha || !verFicha ? (
                 <>
                     <nav className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden">
-                        <button type="button" className={pestaña(tab === 'registros')} onClick={() => setParams({})}>Registros</button>
+                        <button type="button" className={pestaña(tab === 'registros')} onClick={() => setParams({})}>Proveedores</button>
                         <button type="button" className={pestaña(tab === 'valoracion')} onClick={() => setParams({ tab: 'valoracion' })}>Valoración</button>
                     </nav>
                     {/* ---------- LISTADO ---------- */}
