@@ -6,6 +6,7 @@ import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
 import { HistorialCalidad } from '../components/HistorialCalidad'
+import { ResumenCalidad } from '../components/ResumenCalidad'
 
 type Test = { id: string; name: string; unit: string; min: string; max: string; method: string }
 type Product = { id: string; name: string; code: string; family: string; version: string; tests: Test[] }
@@ -413,11 +414,6 @@ export function ControlCalidad() {
     }
 
     // ---------- datos para pintar ----------
-    const counts: Record<string, number> = {}
-    db?.batches.forEach(b => {
-        const s = batchStatus(b)
-        counts[s] = (counts[s] || 0) + 1
-    })
     const batchProduct = batchDraft ? product(batchDraft.productId) : undefined
     const buscado = simple(textoProducto ?? '')
     // Con el producto ya elegido se ven todos, para poder cambiarlo; se filtra al escribir otra cosa
@@ -472,63 +468,10 @@ export function ControlCalidad() {
 
                 {/* ---------- RESUMEN ---------- */}
                 {db && tab === 'inicio' && (
-                    <section>
-                        <div className="grid grid-cols-2 gap-3 sm:hidden">
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#1111111a', color: '#111111' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" /></svg></span>
-                                    <span className="leading-tight">Productos</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{db.products.length}</strong>
-                            </div>
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#52525b1a', color: '#52525b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg></span>
-                                    <span className="leading-tight">Lotes registrados</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{db.batches.length}</strong>
-                            </div>
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#2f9e5b1a', color: '#2f9e5b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg></span>
-                                    <span className="leading-tight">Lotes conformes</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{counts['Conforme'] || 0}</strong>
-                            </div>
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#e1251b1a', color: '#e1251b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg></span>
-                                    <span className="leading-tight">Lotes no conformes</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{counts['No conforme'] || 0}</strong>
-                            </div>
-                        </div>
-                        <div className="mt-4 rounded-lg border border-[#e4e4e7] bg-white p-4 sm:hidden">
-                            <h2 className="text-[13px] font-semibold">Flujo de trabajo</h2>
-                            <ol className="mt-4 space-y-3">
-                                {["Crear el producto y sus especificaciones","Registrar el lote","Introducir los ensayos","Revisar y decidir la liberación","Imprimir o exportar el informe"].map((p, i) => (
-                                    <li key={p} className="flex items-center gap-3">
-                                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#111111] text-xs font-semibold text-white">{i + 1}</span>
-                                        <span className="text-[13px] leading-snug">{p}</span>
-                                    </li>
-                                ))}
-                            </ol>
-                            <p className="mt-5 rounded-md bg-[#fafafa] p-3 text-xs leading-relaxed text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
-                        </div>
-
-                        {/* Escritorio: diseño original */}
-                        <div className="hidden grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5 sm:grid">
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Productos<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{db.products.length}</strong></div>
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes registrados<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{db.batches.length}</strong></div>
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes conformes<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{counts['Conforme'] || 0}</strong></div>
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes no conformes<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{counts['No conforme'] || 0}</strong></div>
-                        </div>
-                        <div className={'mt-6 hidden sm:block ' + tarjeta}>
-                            <h2 className="mb-4 text-[13px] font-semibold">Flujo de trabajo</h2>
-                            <p className="text-[13px]">1. Crear producto y sus especificaciones. &nbsp; 2. Registrar lote. &nbsp; 3. Introducir ensayos. &nbsp; 4. Revisar y decidir la liberación. &nbsp; 5. Imprimir o exportar el informe.</p>
-                            <p className="mt-3 text-xs text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
-                        </div>
-                    </section>
+                    <ResumenCalidad
+                        lotes={db.batches.map(b => ({ id: b.id, numero: b.number, producto: product(b.productId)?.name ?? 'Producto eliminado', fecha: b.date, estado: batchStatus(b), decision: b.decision || 'Pendiente' }))}
+                        productos={db.products.map(p => ({ id: p.id, nombre: p.name, codigo: p.code, ensayos: p.tests.length }))}
+                        onLote={id => openBatch(id)} onProducto={id => openProduct(id)} onIr={setTab} />
                 )}
 
                 {/* ---------- PRODUCTOS ---------- */}
