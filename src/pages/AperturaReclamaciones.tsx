@@ -334,7 +334,7 @@ export function AperturaReclamaciones() {
                                 </tbody>
                                 {filas !== null && visibles.length > 0 && (
                                     <tfoot className="border-t border-[#e4e4e7] bg-[#fafafa] text-sm">
-                                        <tr><td data-m="titulo" colSpan={5} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td data-m="estado" className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
+                                        <tr><td data-m="titulo" colSpan={4} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td data-m="estado" className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
                                     </tfoot>
                                 )}
                             </table>
