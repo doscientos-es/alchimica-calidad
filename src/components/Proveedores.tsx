@@ -9,7 +9,7 @@ const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md 
 const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white'
 const franja = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-[#e4e4e7] px-5 py-3'
 const cabeza = 'bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase [&_th]:px-5 [&_th]:py-2.5'
-const cuerpo = 'divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-3 [&_td]:align-middle'
+const cuerpo = 'divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle'
 
 const Nota = ({ valor }: { valor: number }) => <>{valor.toLocaleString('es-ES', { maximumFractionDigits: 1 })} <span className="font-normal text-[#71717a]">/ 40</span></>
 /** Barra y nota sobre 40, con los mismos colores que la ficha de recepción. En móvil, solo la nota. */
@@ -24,7 +24,6 @@ const Puntuacion = ({ valor, vacio }: { valor: number | null; vacio: string }) =
 const Flecha = () => (
     <svg className="ml-auto size-4 text-[#a1a1aa] transition group-hover:translate-x-0.5 group-hover:text-[#e1251b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
 )
-const iniciales = (nombre: string) => nombre.split(/[\s.,]+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('')
 const buscable = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /** Una fila por proveedor, tenga o no recepciones. */
@@ -53,13 +52,8 @@ export function ListaProveedores({ proveedores, onAbrir }: { proveedores: Provee
                         ) : visibles.length ? visibles.map(p => (
                             <tr key={p.id} onClick={() => onAbrir(p.id)} className="group cursor-pointer transition hover:bg-[#fafafa]">
                                 <td data-m="titulo">
-                                    <button type="button" className="flex cursor-pointer items-center gap-3 text-left">
-                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-bold text-[#52525b] transition-colors group-hover:bg-[#111111] group-hover:text-white" aria-hidden="true">{iniciales(p.nombre)}</span>
-                                        <span className="min-w-0">
-                                            <span className="block font-semibold">{p.nombre}</span>
-                                            {(p.referencia || p.contacto) && <span className="block text-xs text-[#71717a]">{[p.referencia, p.contacto].filter(Boolean).join(' · ')}</span>}
-                                        </span>
-                                    </button>
+                                    <button type="button" className="cursor-pointer text-left font-semibold">{p.nombre}</button>
+                                    {(p.referencia || p.contacto) && <span className="ml-2 text-xs text-[#71717a]">{[p.referencia, p.contacto].filter(Boolean).join(' · ')}</span>}
                                 </td>
                                 <td data-m="meta">
                                     <span className={'tabular-nums ' + (p.recepciones ? '' : 'text-[#71717a]')}>{p.recepciones ? `${p.recepciones} ${p.recepciones === 1 ? 'envío' : 'envíos'}` : 'Sin envíos'}</span>
@@ -167,25 +161,21 @@ export function FichaProveedor({ proveedor, onCerrar, onGuardado, onEnvio, onErr
                         <div className="overflow-x-auto">
                             <table className="tabla-movil w-full min-w-[640px] text-left text-[13px]">
                                 <thead className={cabeza}>
-                                    <tr><th className="w-[36%]">Entrada</th><th className="w-[22%]">Fecha</th><th className="w-[24%]">Puntuación</th><th>Dictamen</th><th></th></tr>
+                                    <tr><th className="w-[20%]">Entrada</th><th className="w-[16%]">Fecha</th><th className="w-[22%]">Material</th><th className="w-[24%]">Puntuación</th><th>Dictamen</th><th></th></tr>
                                 </thead>
                                 <tbody className={cuerpo}>
                                     {envios === null ? (
-                                        <tr><td colSpan={5} className="text-[#71717a]">Cargando envíos…</td></tr>
+                                        <tr><td colSpan={6} className="text-[#71717a]">Cargando envíos…</td></tr>
                                     ) : envios.length ? envios.map(e => (
                                         <tr key={e.id} onClick={() => onEnvio(e.id)} className="group cursor-pointer transition hover:bg-[#fafafa]">
-                                            <td data-m="titulo">
-                                                <button type="button" className="cursor-pointer text-left">
-                                                    <span className="block font-semibold">{e.numero_entrada}</span>
-                                                    <span className="block text-xs text-[#71717a]">{e.materia_prima || 'Sin material indicado'}</span>
-                                                </button>
-                                            </td>
+                                            <td data-m="titulo"><button type="button" className="cursor-pointer text-left font-semibold">{e.numero_entrada}</button></td>
                                             <td data-m="meta" className="text-[#52525b] tabular-nums">{fechaCorta(e.fecha_recepcion)}</td>
+                                            <td data-m={e.materia_prima ? 'meta' : 'oculto'}>{e.materia_prima || '—'}</td>
                                             <td data-m="meta"><Puntuacion valor={e.puntuacion_total} vacio="Sin puntuar" /></td>
                                             <td data-m="estado"><span className={claseEstado(e.dictamen)}>{e.dictamen ?? 'Sin dictamen'}</span></td>
                                             <td data-m="oculto"><Flecha /></td>
                                         </tr>
-                                    )) : <tr><td colSpan={5} className="py-10! text-center text-[#71717a]">Este proveedor todavía no tiene envíos.</td></tr>}
+                                    )) : <tr><td colSpan={6} className="py-10! text-center text-[#71717a]">Este proveedor todavía no tiene envíos.</td></tr>}
                                 </tbody>
                             </table>
                         </div>
