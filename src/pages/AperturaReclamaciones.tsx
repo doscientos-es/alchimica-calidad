@@ -445,7 +445,7 @@ export function AperturaReclamaciones() {
                             <div className="overflow-x-auto max-sm:hidden">
                                 <table className="w-full min-w-[760px] text-left text-[13px]">
                                     <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th><th className="px-5 py-2.5"><span className="sr-only">Notas</span></th></tr>
+                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th><th className="px-5 py-2.5 print:hidden"><span className="sr-only">Notas</span></th></tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                         {CIRCUITO.map(c => {
@@ -454,12 +454,21 @@ export function AperturaReclamaciones() {
                                             return (
                                                 <tr key={c.codigo}>
                                                     <td className="font-semibold">{c.codigo}</td>
-                                                    <td>{c.tipologia}</td>
+                                                    <td>
+                                                        {c.tipologia}
+                                                        {t.notas.trim() && <span className="mt-1 hidden text-xs whitespace-pre-line text-[#52525b] print:block">Nota: {t.notas}</span>}
+                                                    </td>
                                                     <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
-                                                    <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
-                                                    <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
+                                                    <td>
+                                                        <div className="print:hidden"><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></div>
+                                                        <span className="hidden print:inline">{t.fecha_envio ? fechaCorta(t.fecha_envio) : '—'}</span>
+                                                    </td>
+                                                    <td>
+                                                        <div className="print:hidden"><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></div>
+                                                        <span className="hidden print:inline">{t.fecha_respuesta ? fechaCorta(t.fecha_respuesta) : '—'}</span>
+                                                    </td>
                                                     <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
-                                                    <td className="w-10 text-right">{botonNotas(c.codigo, c.destino)}</td>
+                                                    <td className="w-10 text-right print:hidden">{botonNotas(c.codigo, c.destino)}</td>
                                                 </tr>
                                             )
                                         })}

@@ -141,3 +141,14 @@ body:has(.barra-acciones) .toast { bottom: calc(9rem + env(safe-area-inset-botto
 @media (max-width: 639px) {
   .barra-acciones { justify-content: flex-end; }
 }
+
+/* Impresión: en papel no se puede deslizar, así que las tablas se ajustan al ancho de la hoja */
+@media print {
+    .overflow-x-auto { overflow: visible !important; }
+    .overflow-x-auto > table { min-width: 0 !important; }
+    .overflow-x-auto > table :is(th, td) { padding-inline: 0.625rem !important; }
+    tr, .overflow-x-auto > table thead { break-inside: avoid; }
+    /* Los textos de ejemplo de los campos vacíos no se imprimen, y las notas largas salen enteras */
+    ::placeholder { color: transparent !important; }
+    textarea { field-sizing: content; resize: none !important; }
+}
