@@ -112,7 +112,7 @@ textarea::placeholder,
   table.tabla-movil td[data-m=titulo] { order: 0; flex: 1 1 0; min-width: 0; font-size: 14px; }
   table.tabla-movil td[data-m=estado] { order: 1; flex: 0 0 auto; margin-left: auto; text-align: right; }
   table.tabla-movil td[data-m=meta] { order: 3; flex: 0 1 auto; font-size: 12px; color: #71717a; }
-  table.tabla-movil td[data-m=meta] + td[data-m=meta]::before { content: '·'; margin-right: 8px; }
+  table.tabla-movil td[data-m=meta] ~ td[data-m=meta]::before { content: '·'; margin-right: 8px; }
   table.tabla-movil td[data-m=acciones] { order: 4; flex-basis: 100%; margin-top: 8px; text-align: left; }
   table.tabla-movil tr.hidden { display: none; }
   table.tabla-movil td[data-m=oculto],
@@ -140,4 +140,15 @@ body:has(.barra-acciones) .toast { bottom: calc(9rem + env(safe-area-inset-botto
 /* Barras de Guardar/Cancelar en móvil: botones a la derecha (el texto de ayuda se oculta) */
 @media (max-width: 639px) {
   .barra-acciones { justify-content: flex-end; }
+}
+
+/* Impresión: en papel no se puede deslizar, así que las tablas se ajustan al ancho de la hoja */
+@media print {
+    .overflow-x-auto { overflow: visible !important; }
+    .overflow-x-auto > table { min-width: 0 !important; }
+    .overflow-x-auto > table :is(th, td) { padding-inline: 0.625rem !important; }
+    tr, .overflow-x-auto > table thead { break-inside: avoid; }
+    /* Los textos de ejemplo de los campos vacíos no se imprimen, y las notas largas salen enteras */
+    ::placeholder { color: transparent !important; }
+    textarea { field-sizing: content; resize: none !important; }
 }

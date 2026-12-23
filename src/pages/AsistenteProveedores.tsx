@@ -4,13 +4,17 @@ import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { AutocompleteCombobox, ConfirmDialog, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, siguienteNumero, vacioANull, type ContextoApp } from '../lib/datos'
+import { FichaProveedor, ListaProveedores } from '../components/Proveedores'
+import { leerProveedores, type Proveedor } from '../lib/proveedores'
 import { Segmentado } from '../components/Segmentado'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
-type Fila = { id: string; numero_entrada: string; fecha_recepcion: string | null; proveedor: string; materia_prima: string | null; puntuacion_total: number; dictamen: string | null }
+type Fila = { id: string; numero_entrada: string; fecha_recepcion: string | null; proveedor: string; materia_prima: string | null; puntuacion_total: number | null; dictamen: string | null }
 type Ficha = {
     id: string | null
     numero_entrada: string; fecha_recepcion: string; proveedor: string; materia_prima: string; lote_proveedor: string; albaran: string; cantidad: string
+    /** Sin puntuar, no cuenta en la media del proveedor */
+    puntuada: boolean
     p_plazo: number; p_envase: number; p_documentacion: number; p_administrativa: number
     dictamen: string; observaciones: string
     created_at: string | null
@@ -26,7 +30,7 @@ const PUNTOS = Array.from({ length: 11 }, (_, i) => ({ id: String(10 - i), label
 
 const fichaVacia = (numero = ''): Ficha => ({
     id: null, numero_entrada: numero, fecha_recepcion: hoy(), proveedor: '', materia_prima: '', lote_proveedor: '', albaran: '', cantidad: '',
-    p_plazo: 10, p_envase: 10, p_documentacion: 10, p_administrativa: 10, dictamen: '', observaciones: '', created_at: null,
+    puntuada: true, p_plazo: 10, p_envase: 10, p_documentacion: 10, p_administrativa: 10, dictamen: '', observaciones: '', created_at: null,
 })
 
 export function AsistenteProveedores() {
@@ -42,6 +46,10 @@ export function AsistenteProveedores() {
     const [errores, setErrores] = useState<Record<string, string>>({})
     const [params, setParams] = useSearchParams()
     const idUrl = params.get('id')
+    const tab = params.get('tab') === 'proveedores' ? 'proveedores' : 'valoracion'
+    // Ficha de proveedor abierta (?proveedor=…; «nuevo» para crear uno)
+    const provUrl = params.get('proveedor')
+    const [proveedores, setProveedores] = useState<Proveedor[] | null>(null)
 
     const consultaLista = () => supabase!
         .from('evaluaciones_proveedor')
@@ -54,6 +62,12 @@ export function AsistenteProveedores() {
         if (error) setError(mensajeError(error))
         setFilas((data ?? []) as Fila[])
     }
+    const cargarProveedores = async () => {
+        if (!supabase) return
+        const r = await leerProveedores()
+        setProveedores(r.proveedores)
+        if (r.error) setError(r.error)
+    }
 
     useEffect(() => {
         if (!supabase) return
@@ -61,11 +75,15 @@ export function AsistenteProveedores() {
             if (error) setError(mensajeError(error))
             setFilas((data ?? []) as Fila[])
         })
+        leerProveedores().then(r => {
+            setProveedores(r.proveedores)
+            if (r.error) setError(r.error)
+        })
     }, [])
 
     const nueva = async () => {
         setError(''); setAviso(''); setErrores({})
-        if (idUrl) setParams({})
+        setParams({})
         setFicha(fichaVacia(await siguienteNumero('evaluaciones_proveedor', 'numero_entrada', 'ENT')))
     }
 
@@ -74,13 +92,14 @@ export function AsistenteProveedores() {
         setError(''); setAviso('')
         const { data, error } = await supabase.from('evaluaciones_proveedor').select('*').eq('id', id).single()
         if (error || !data) { setError(mensajeError(error)); setParams({}); return }
-        if (params.get('id') !== id) setParams({ id })
+        if (params.get('id') !== id) setParams(provUrl ? { tab: 'proveedores', proveedor: provUrl, id } : { id })
         setErrores({})
         const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
         setFicha({
             id: data.id, numero_entrada: data.numero_entrada, fecha_recepcion: texto(data.fecha_recepcion), proveedor: texto(data.proveedor),
             materia_prima: texto(data.materia_prima), lote_proveedor: texto(data.lote_proveedor), albaran: texto(data.albaran), cantidad: texto(data.cantidad),
-            p_plazo: data.p_plazo, p_envase: data.p_envase, p_documentacion: data.p_documentacion, p_administrativa: data.p_administrativa,
+            puntuada: data.puntuacion_total !== null,
+            p_plazo: data.p_plazo ?? 10, p_envase: data.p_envase ?? 10, p_documentacion: data.p_documentacion ?? 10, p_administrativa: data.p_administrativa ?? 10,
             dictamen: texto(data.dictamen), observaciones: texto(data.observaciones), created_at: data.created_at,
         })
     }
@@ -91,21 +110,16 @@ export function AsistenteProveedores() {
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // Proveedores ya registrados, para elegirlos en un desplegable
-    const [recepciones, setRecepciones] = useState<{ proveedor: string }[]>([])
-    useEffect(() => {
-        supabase?.from('evaluaciones_proveedor').select('proveedor').order('fecha_recepcion', { ascending: false })
-            .then(({ data }) => setRecepciones(data ?? []))
-    }, [ficha?.id])
-    const proveedores = [...new Set(recepciones.map(r => r.proveedor.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map(c => ({ id: c }))
+    const nombres = (proveedores ?? []).map(p => ({ id: p.nombre }))
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
     // Proveedor: buscar uno existente o añadir uno nuevo (se crea al guardar la recepción)
     const NUEVO = '\u0000nuevo'
     const textoProv = (ficha?.proveedor ?? '').trim()
-    const provExiste = proveedores.some(c => c.id.toLowerCase() === textoProv.toLowerCase())
-    const nRecepciones = (n: string) => recepciones.filter(r => r.proveedor.trim().toLowerCase() === n.toLowerCase()).length
+    const provExiste = nombres.some(c => c.id.toLowerCase() === textoProv.toLowerCase())
+    const nRecepciones = (n: string) => proveedores?.find(p => p.nombre === n)?.recepciones ?? 0
     const opcionesProv = (): { id: string; nuevo?: boolean }[] => [
         ...(textoProv && !provExiste ? [{ id: NUEVO, nuevo: true }] : []),
-        ...filtrar(proveedores, ficha?.proveedor ?? ''),
+        ...filtrar(nombres, ficha?.proveedor ?? ''),
     ]
     const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
         const q = texto.trim().toLowerCase()
@@ -116,12 +130,18 @@ export function AsistenteProveedores() {
         setFicha(f => f && { ...f, [k]: v })
         if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
     }
-    const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
+    // Una recepción abierta desde la ficha de un proveedor vuelve a esa ficha
+    const volver = () => { setFicha(null); setError(''); setAviso(''); setParams(provUrl ? { tab: 'proveedores', proveedor: provUrl } : {}) }
+    const irAProveedores = () => { setError(''); setAviso(''); setParams({ tab: 'proveedores' }) }
 
     // Identificador de la ficha en la barra superior
-    const idFicha = ficha ? (ficha.id ? ficha.numero_entrada : 'Nueva') : null
+    const verFicha = !!ficha && (ficha.id === null ? tab === 'valoracion' && !idUrl : ficha.id === idUrl)
+    const provAbierto = provUrl && provUrl !== 'nuevo' ? proveedores?.find(p => p.id === provUrl) : undefined
+    const verProveedor = !idUrl && !!provUrl
+    const idFicha = ficha && verFicha ? (ficha.id ? ficha.numero_entrada : 'Nueva')
+        : verProveedor ? (provUrl === 'nuevo' ? 'Nuevo proveedor' : provAbierto?.nombre ?? null) : null
     useEffect(() => {
-        setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
+        setFichaAbierta(idFicha ? { id: idFicha, volver: verProveedor ? irAProveedores : volver } : null)
         return () => setFichaAbierta(null)
     }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -138,8 +158,9 @@ export function AsistenteProveedores() {
         const datos = {
             numero_entrada: ficha.numero_entrada.trim(), fecha_recepcion: vacioANull(ficha.fecha_recepcion), proveedor: ficha.proveedor.trim(),
             materia_prima: vacioANull(ficha.materia_prima), lote_proveedor: vacioANull(ficha.lote_proveedor), albaran: vacioANull(ficha.albaran),
-            cantidad: vacioANull(ficha.cantidad), p_plazo: ficha.p_plazo, p_envase: ficha.p_envase, p_documentacion: ficha.p_documentacion,
-            p_administrativa: ficha.p_administrativa, dictamen: ficha.dictamen, observaciones: vacioANull(ficha.observaciones),
+            cantidad: vacioANull(ficha.cantidad),
+            p_plazo: ficha.puntuada ? ficha.p_plazo : null, p_envase: ficha.puntuada ? ficha.p_envase : null,
+            p_documentacion: ficha.puntuada ? ficha.p_documentacion : null, p_administrativa: ficha.puntuada ? ficha.p_administrativa : null, dictamen: ficha.dictamen, observaciones: vacioANull(ficha.observaciones),
         }
         const res = ficha.id
             ? await supabase.from('evaluaciones_proveedor').update(datos).eq('id', ficha.id).select('id').single()
@@ -148,7 +169,7 @@ export function AsistenteProveedores() {
         if (res.error || !res.data) { setError(mensajeError(res.error)); return }
         const num = ficha.numero_entrada
         volver()
-        await cargarLista()
+        await Promise.all([cargarLista(), cargarProveedores()])
         setAviso(`Recepción ${num} guardada correctamente.`)
     }
 
@@ -158,36 +179,49 @@ export function AsistenteProveedores() {
         setConfirmarBorrado(false)
         if (error) { setError(mensajeError(error)); return }
         volver()
-        await cargarLista()
+        await Promise.all([cargarLista(), cargarProveedores()])
         setAviso('Recepción eliminada.')
     }
 
     const total = ficha ? ficha.p_plazo + ficha.p_envase + ficha.p_documentacion + ficha.p_administrativa : 0
     const visibles = (filas ?? []).filter(f => [f.numero_entrada, f.proveedor, f.materia_prima, f.dictamen].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    const pestaña = (activa: boolean) => 'cursor-pointer rounded-md px-2 py-2 text-[13px] font-medium transition max-sm:whitespace-nowrap sm:rounded-none sm:border-b-2 sm:px-3 sm:pt-0 sm:pb-2.5 ' + (activa ? 'bg-white text-[#111111] shadow-sm sm:border-[#e1251b] sm:bg-transparent sm:text-[#e1251b] sm:shadow-none' : 'text-[#71717a] sm:border-transparent hover:text-[#111111]')
     const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
+    // Botón de la cabecera según la pestaña
+    const botonNuevo = (
+        <button type="button" onClick={tab === 'proveedores' ? () => { setError(''); setAviso(''); setParams({ tab: 'proveedores', proveedor: 'nuevo' }) } : nueva} className={btnPrimario}>
+            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            {tab === 'proveedores' ? 'Nuevo proveedor' : 'Nueva recepción'}
+        </button>
+    )
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
     const cabecera = 'flex flex-wrap items-center gap-3 border-b border-[#e4e4e7] px-5 py-3'
     const numero = 'flex size-5 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-semibold text-[#52525b]'
 
     return (
         <div className="w-full">
-            {!ficha || (ficha.id !== null && ficha.id !== idUrl) ? (
-                <>
-                    {/* ---------- LISTADO ---------- */}
-                    <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
-                        <h1 className="sr-only">Recepción de proveedores</h1>
-                        <button type="button" onClick={nueva} className={btnPrimario}>
-                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                            Nueva recepción
-                        </button>
+            {verProveedor ? (
+                provUrl === 'nuevo' || provAbierto ? (
+                    <FichaProveedor key={provUrl} proveedor={provAbierto ?? null} onCerrar={irAProveedores} onEnvio={abrir} onError={setError}
+                        onGuardado={async nombre => { irAProveedores(); await cargarProveedores(); cargarLista(); setAviso(`Proveedor ${nombre} guardado correctamente.`) }} />
+                ) : proveedores === null ? <p className="text-[13px] text-[#71717a]">Cargando…</p> : (
+                    <div className={tarjeta + ' px-5 py-12 text-center text-[13px]'}>
+                        <p className="font-medium">No se ha encontrado este proveedor.</p>
+                        <button type="button" onClick={irAProveedores} className="mt-2 cursor-pointer text-[#e1251b] hover:underline">Ver todos los proveedores</button>
                     </div>
-                    <EnCabeceraSolo>
-                        <button type="button" onClick={nueva} className={btnPrimario}>
-                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                            Nueva recepción
-                        </button>
-                    </EnCabeceraSolo>
+                )
+            ) : !ficha || !verFicha ? (
+                <>
+                    <nav className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden">
+                        <button type="button" className={pestaña(tab === 'valoracion')} onClick={() => setParams({})}>Valoración</button>
+                        <button type="button" className={pestaña(tab === 'proveedores')} onClick={() => setParams({ tab: 'proveedores' })}>Proveedores</button>
+                    </nav>
+                    {/* ---------- LISTADO ---------- */}
+                    <h1 className="sr-only">Proveedores</h1>
+                    <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">{botonNuevo}</div>
+                    <EnCabeceraSolo>{botonNuevo}</EnCabeceraSolo>
+                    {tab === 'proveedores' ? <ListaProveedores proveedores={proveedores} onAbrir={id => setParams({ tab: 'proveedores', proveedor: id })} /> : (
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de recepciones</h2>
@@ -209,7 +243,7 @@ export function AsistenteProveedores() {
                                             <td data-m="meta">{fechaCorta(f.fecha_recepcion)}</td>
                                             <td data-m="meta">{f.proveedor}</td>
                                             <td data-m="meta">{f.materia_prima || '—'}</td>
-                                            <td data-m="meta" className="text-right font-medium tabular-nums">{f.puntuacion_total} <span className="text-[#71717a]">/ 40</span></td>
+                                            <td data-m="meta" className="text-right font-medium tabular-nums">{f.puntuacion_total === null ? <span className="font-normal text-[#71717a]">Sin puntuar</span> : <>{f.puntuacion_total} <span className="text-[#71717a]">/ 40</span></>}</td>
                                             <td data-m="estado"><span className={claseEstado(f.dictamen)}>{f.dictamen ?? 'Sin dictamen'}</span></td>
                                             <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                         </tr>
@@ -233,6 +267,7 @@ export function AsistenteProveedores() {
                             </table>
                         </div>
                     </section>
+                    )}
                 </>
             ) : (
                 <>
@@ -274,11 +309,11 @@ export function AsistenteProveedores() {
                                     ) : (
                                         <span className="flex items-center gap-2.5 py-0.5">
                                             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[11px] font-bold text-[#52525b]">{c.id.slice(0, 2).toUpperCase()}</span>
-                                            <span className="flex min-w-0 flex-col"><span className="truncate">{c.id}</span><span className="text-xs text-[#71717a]">{nRecepciones(c.id)} recepción{nRecepciones(c.id) === 1 ? '' : 'es'}</span></span>
+                                            <span className="flex min-w-0 flex-col"><span className="truncate">{c.id}</span><span className="text-xs text-[#71717a]">{nRecepciones(c.id)} {nRecepciones(c.id) === 1 ? 'recepción' : 'recepciones'}</span></span>
                                         </span>
                                     )}
                                     inputValue={ficha.proveedor} onInputChange={v => { if (v !== ficha.proveedor) campo('proveedor')(v) }}
-                                    value={proveedores.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={k => { if (k === null) return; if (k === NUEVO) { (document.activeElement as HTMLElement | null)?.blur() } campo('proveedor')(k === NUEVO ? textoProv : String(k)) }}
+                                    value={nombres.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={k => { if (k === null) return; if (k === NUEVO) { (document.activeElement as HTMLElement | null)?.blur() } campo('proveedor')(k === NUEVO ? textoProv : String(k)) }}
                                     description={textoProv ? (provExiste
                                         ? <span className="inline-flex items-center gap-1 text-[#166534]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Proveedor existente</span>
                                         : <span className="inline-flex items-center gap-1 text-[#e1251b]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Nuevo proveedor</span>)
@@ -296,7 +331,11 @@ export function AsistenteProveedores() {
                                 <span className={numero}>2</span>
                                 <h2 className="text-[13px] font-semibold">Criterios de evaluación directa</h2>
                                 <span className="text-sm text-[#71717a]">Puntuación de 0 a 10</span>
+                                <label className="ml-auto flex cursor-pointer items-center gap-2 text-[13px] font-medium print:hidden">
+                                    <input type="checkbox" className="size-4 accent-[#111111]" checked={!ficha.puntuada} onChange={e => { const sin = e.target.checked; setFicha(f => f && { ...f, puntuada: !sin }) }} /> Sin puntuar
+                                </label>
                             </div>
+                            {!ficha.puntuada ? <p className="px-5 py-6 text-[13px] text-[#71717a]">Recepción sin puntuar. No cuenta en la media del proveedor.</p> : <>
                             {/* Móvil: un bloque por criterio con botones − / + */}
                             <ul className="divide-y divide-[#f4f4f5] sm:hidden">
                                 {CRITERIOS.map(c => {
@@ -352,6 +391,7 @@ export function AsistenteProveedores() {
                                 </div>
                                 <span className="text-base font-semibold tabular-nums">{total} <span className="text-sm font-medium text-[#71717a]">/ 40</span></span>
                             </div>
+                            </>}
                         </section>
 
                         {/* 3 */}
