@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { supabase } from '../lib/auth'
-import { BUCKET_RECLAMACIONES, nombreVisible, type Adjuntos, type Archivo } from '../lib/anexos'
+import { type Adjuntos } from '../lib/anexos'
+import { VistaArchivo } from './VistaArchivo'
 
 const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 const MAX = 20 * 1024 * 1024
@@ -12,7 +12,7 @@ type Props = {
     nota: string; onNota: (v: string) => void
 }
 
-/** Tarjeta de un anexo: título, nota y archivos (soltar o elegir, descargar y quitar). */
+/** Tarjeta de un anexo: título, nota y archivos (soltar o elegir, ver y quitar). */
 export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota }: Props) {
     const input = useRef<HTMLInputElement>(null)
     const [encima, setEncima] = useState(false)
@@ -26,16 +26,8 @@ export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota }:
         const validos = archivos.filter(f => f.size <= MAX)
         if (validos.length) onChange({ ...valor, nuevos: [...valor.nuevos, ...validos] })
     }
-    const descargar = async (a: Archivo) => {
-        const { data } = await supabase!.storage.from(BUCKET_RECLAMACIONES).createSignedUrl(a.ruta, 60, { download: nombreVisible(a.nombre) })
-        if (data?.signedUrl) window.open(data.signedUrl, '_blank')
-    }
     const visibles = valor.existentes.filter(a => !valor.borrar.includes(a.ruta))
     const total = visibles.length + valor.nuevos.length
-    const fila = 'flex items-center gap-2 rounded-md bg-[#fafafa] px-2.5 py-1.5 text-[13px]'
-    const quitar = 'ml-auto shrink-0 cursor-pointer rounded p-1 text-[#a1a1aa] transition hover:bg-[#fde9e8] hover:text-[#e1251b] print:hidden'
-    const icono = <svg className="size-4 shrink-0 text-[#71717a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5" /></svg>
-    const cruz = <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
 
     return (
         <div className={'flex flex-col rounded-md border bg-white transition ' + (encima ? 'border-[#e1251b] ring-2 ring-[#fde9e8]' : 'border-[#e4e4e7]')}
@@ -50,21 +42,13 @@ export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota }:
 
             <div className="flex flex-1 flex-col gap-2.5 p-3.5">
                 {total > 0 && (
-                    <ul className="space-y-1.5">
+                    <ul className="grid grid-cols-2 gap-2.5">
                         {visibles.map(a => (
-                            <li key={a.ruta} className={fila}>
-                                {icono}
-                                <button type="button" onClick={() => descargar(a)} className="min-w-0 cursor-pointer truncate text-left hover:text-[#e1251b] hover:underline" title="Descargar">{nombreVisible(a.nombre)}</button>
-                                <button type="button" aria-label={`Quitar ${nombreVisible(a.nombre)}`} className={quitar} onClick={() => onChange({ ...valor, borrar: [...valor.borrar, a.ruta] })}>{cruz}</button>
-                            </li>
+                            <VistaArchivo key={a.ruta} archivo={a} onQuitar={() => onChange({ ...valor, borrar: [...valor.borrar, a.ruta] })} />
                         ))}
                         {valor.nuevos.map((f, i) => (
-                            <li key={i + f.name} className={fila}>
-                                {icono}
-                                <span className="min-w-0 truncate">{f.name}</span>
-                                <span className="shrink-0 text-xs text-[#a1a1aa]">{tamaño(f.size)} · al guardar</span>
-                                <button type="button" aria-label={`Quitar ${f.name}`} className={quitar} onClick={() => onChange({ ...valor, nuevos: valor.nuevos.filter((_, j) => j !== i) })}>{cruz}</button>
-                            </li>
+                            <VistaArchivo key={i + f.name} archivo={f} detalle={`${tamaño(f.size)} · al guardar`}
+                                onQuitar={() => onChange({ ...valor, nuevos: valor.nuevos.filter((_, j) => j !== i) })} />
                         ))}
                     </ul>
                 )}
