@@ -86,10 +86,11 @@ function App() {
                         : pathname === '/admin' ? 'Trabajadores'
                         : 'Panel'
 
-    // Pestaña y ficha de Control de Calidad, leídas de la URL (?tab=…&lote=…)
+    // Pestaña y ficha abierta, leídas de la URL (?tab=…&lote=…)
     const qs = new URLSearchParams(search)
     const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos', historial: 'Historial' }
-    const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? ''] : undefined
+    const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? '']
+        : pathname === '/proveedores' ? (qs.get('tab') === 'proveedores' ? 'Listado de proveedores' : 'Registros') : undefined
     const ficha = pathname === '/admin' ? (qs.get('nuevo') === '1' ? 'Nuevo trabajador' : qs.get('editar') ? 'Editar trabajador' : null)
         : pathname !== '/control-calidad' ? null
         : qs.get('tab') === 'historial' ? null
@@ -97,7 +98,7 @@ function App() {
             : qs.get('lote') ? (qs.get('lote') === 'nuevo' ? 'Nuevo lote' : 'Ficha del lote') : null
     const migas: { texto: string; a: string; onClick?: () => void }[] = fichaAbierta
         ? [{ texto: titulo, a: pathname, onClick: fichaAbierta.volver }, { texto: fichaAbierta.id, a: pathname + '#ficha' }]
-        : [{ texto: titulo, a: pathname }, ...(subtitulo ? [{ texto: subtitulo, a: `${pathname}?tab=${qs.get('tab')}` }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
+        : [{ texto: titulo, a: pathname }, ...(subtitulo ? [{ texto: subtitulo, a: pathname + (qs.get('tab') ? '?tab=' + qs.get('tab') : '') }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
 
     if (sesion === undefined) {
         return <div className="flex min-h-screen items-center justify-center bg-[#f4f4f5] text-sm text-[#71717a]">Cargando…</div>
@@ -188,10 +189,10 @@ function App() {
                             {migas.map((m, i) => {
                                 const ultima = i === migas.length - 1
                                 if (i === 0) return (
-                                    <Link key={m.a} to={m.a} onClick={m.onClick} aria-current={ultima ? 'page' : undefined} className="truncate text-lg font-semibold tracking-tight text-[#111111] transition hover:text-[#e1251b]">{m.texto}</Link>
+                                    <Link key={i} to={m.a} onClick={m.onClick} aria-current={ultima ? 'page' : undefined} className="truncate text-lg font-semibold tracking-tight text-[#111111] transition hover:text-[#e1251b]">{m.texto}</Link>
                                 )
                                 return (
-                                    <span key={m.a} className="flex items-center">
+                                    <span key={i} className="flex items-center">
                                         <span className="mx-2 text-[#d4d4d8]">/</span>
                                         <Link to={m.a} onClick={m.onClick} aria-current={ultima ? 'page' : undefined} className={ultima ? 'font-semibold text-[#111111] transition hover:text-[#e1251b]' : 'rounded transition hover:text-[#e1251b] hover:underline'}>{m.texto}</Link>
                                     </span>
