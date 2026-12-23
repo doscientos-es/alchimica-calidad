@@ -42,6 +42,8 @@ export function AsistenteProveedores() {
     const [errores, setErrores] = useState<Record<string, string>>({})
     const [params, setParams] = useSearchParams()
     const idUrl = params.get('id')
+    const tab = params.get('tab') === 'proveedores' ? 'proveedores' : 'registros'
+    const [busquedaProv, setBusquedaProv] = useState('')
 
     const consultaLista = () => supabase!
         .from('evaluaciones_proveedor')
@@ -65,7 +67,7 @@ export function AsistenteProveedores() {
 
     const nueva = async () => {
         setError(''); setAviso(''); setErrores({})
-        if (idUrl) setParams({})
+        if (idUrl || tab !== 'registros') setParams({})
         setFicha(fichaVacia(await siguienteNumero('evaluaciones_proveedor', 'numero_entrada', 'ENT')))
     }
 
@@ -119,7 +121,8 @@ export function AsistenteProveedores() {
     const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
 
     // Identificador de la ficha en la barra superior
-    const idFicha = ficha ? (ficha.id ? ficha.numero_entrada : 'Nueva') : null
+    const verFicha = !!ficha && (ficha.id === null ? tab === 'registros' : ficha.id === idUrl)
+    const idFicha = ficha && verFicha ? (ficha.id ? ficha.numero_entrada : 'Nueva') : null
     useEffect(() => {
         setFichaAbierta(idFicha ? { id: idFicha, volver } : null)
         return () => setFichaAbierta(null)
@@ -164,6 +167,22 @@ export function AsistenteProveedores() {
 
     const total = ficha ? ficha.p_plazo + ficha.p_envase + ficha.p_documentacion + ficha.p_administrativa : 0
     const visibles = (filas ?? []).filter(f => [f.numero_entrada, f.proveedor, f.materia_prima, f.dictamen].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    // Pestaña Proveedores: las recepciones agrupadas por proveedor (la primera de cada uno es la más reciente)
+    const porProveedor = new Map<string, Fila[]>()
+    for (const f of filas ?? []) {
+        const clave = f.proveedor.trim().toLowerCase()
+        porProveedor.set(clave, [...(porProveedor.get(clave) ?? []), f])
+    }
+    const resumen = [...porProveedor.entries()].map(([clave, rs]) => ({
+        clave, nombre: rs[0].proveedor.trim(), recepciones: rs.length,
+        media: rs.reduce((a, f) => a + f.puntuacion_total, 0) / rs.length,
+        aceptadas: rs.filter(f => f.dictamen === 'Aceptado').length,
+        rechazadas: rs.filter(f => f.dictamen === 'Rechazado').length,
+        ultima: rs.reduce((a, f) => ((f.fecha_recepcion ?? '') > a ? f.fecha_recepcion! : a), ''),
+    })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    const resumenVisible = resumen.filter(x => x.clave.includes(busquedaProv.trim().toLowerCase()))
+    const verRecepciones = (nombre: string) => { setBusqueda(nombre); setParams({}) }
+    const pestaña = (activa: boolean) => 'cursor-pointer rounded-md px-2 py-2 text-[13px] font-medium transition max-sm:whitespace-nowrap sm:rounded-none sm:border-b-2 sm:px-3 sm:pt-0 sm:pb-2.5 ' + (activa ? 'bg-white text-[#111111] shadow-sm sm:border-[#e1251b] sm:bg-transparent sm:text-[#e1251b] sm:shadow-none' : 'text-[#71717a] sm:border-transparent hover:text-[#111111]')
     const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
@@ -172,8 +191,12 @@ export function AsistenteProveedores() {
 
     return (
         <div className="w-full">
-            {!ficha || (ficha.id !== null && ficha.id !== idUrl) ? (
+            {!ficha || !verFicha ? (
                 <>
+                    <nav className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden">
+                        <button type="button" className={pestaña(tab === 'registros')} onClick={() => setParams({})}>Registros</button>
+                        <button type="button" className={pestaña(tab === 'proveedores')} onClick={() => setParams({ tab: 'proveedores' })}>Proveedores</button>
+                    </nav>
                     {/* ---------- LISTADO ---------- */}
                     <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
                         <h1 className="sr-only">Recepción de proveedores</h1>
@@ -188,6 +211,43 @@ export function AsistenteProveedores() {
                             Nueva recepción
                         </button>
                     </EnCabeceraSolo>
+                    {tab === 'proveedores' ? (
+                    <section className={'mt-6 lg:mt-0 ' + tarjeta}>
+                        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
+                            <h2 className="text-[13px] font-semibold">Listado de proveedores</h2>
+                            <SearchField aria-label="Buscar proveedor" placeholder="Buscar proveedor…" value={busquedaProv} onChange={setBusquedaProv} className="w-full sm:w-72" />
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
+                                <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
+                                    <tr><th className="px-5 py-2.5">Proveedor</th><th className="px-5 py-2.5 text-right">Recepciones</th><th className="px-5 py-2.5 text-right">Aceptadas</th><th className="px-5 py-2.5 text-right">Rechazadas</th><th className="px-5 py-2.5 text-right">Puntuación media</th><th className="px-5 py-2.5">Última recepción</th><th className="px-5 py-2.5"></th></tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
+                                    {filas === null ? (
+                                        [0, 1, 2, 3].map(i => (
+                                            <tr key={i} aria-hidden="true">{[32, 14, 14, 14, 14, 16, 4].map((w, j) => <td key={j}><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
+                                        ))
+                                    ) : resumenVisible.length ? resumenVisible.map(x => (
+                                        <tr key={x.clave} onClick={() => verRecepciones(x.nombre)} title={'Ver las recepciones de ' + x.nombre} className="cursor-pointer transition hover:bg-[#fafafa]">
+                                            <td data-m="titulo" className="font-semibold">{x.nombre}</td>
+                                            <td data-m="meta" className="text-right tabular-nums">{x.recepciones}<span className="sm:hidden"> {x.recepciones === 1 ? 'recepción' : 'recepciones'}</span></td>
+                                            <td data-m="oculto" className="text-right tabular-nums">{x.aceptadas}</td>
+                                            <td data-m={x.rechazadas ? 'meta' : 'oculto'} className={'text-right tabular-nums ' + (x.rechazadas ? 'font-medium text-[#b4231a]' : 'text-[#71717a]')}>{x.rechazadas}<span className="sm:hidden"> {x.rechazadas === 1 ? 'rechazada' : 'rechazadas'}</span></td>
+                                            <td data-m="meta" className="text-right font-medium tabular-nums">{x.media.toLocaleString('es-ES', { maximumFractionDigits: 1 })} <span className="text-[#71717a]">/ 40</span></td>
+                                            <td data-m="meta">{fechaCorta(x.ultima)}</td>
+                                            <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
+                                        </tr>
+                                    )) : (
+                                        <tr><td colSpan={7} className="py-12! text-center">
+                                            <p className="font-medium">{resumen.length ? 'Ningún proveedor coincide con la búsqueda.' : 'Aún no hay proveedores.'}</p>
+                                            {!resumen.length && <p className="mt-1 text-xs text-[#71717a]">Se añaden solos al registrar una recepción.</p>}
+                                        </td></tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                    ) : (
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de recepciones</h2>
@@ -233,6 +293,7 @@ export function AsistenteProveedores() {
                             </table>
                         </div>
                     </section>
+                    )}
                 </>
             ) : (
                 <>

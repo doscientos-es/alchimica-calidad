@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { AuthSession } from '@doscientos/auth-core'
 import { auth, supabase } from './lib/auth'
@@ -12,6 +12,47 @@ const seccionesCalidad = [
     { tab: 'lotes', texto: 'Lotes y ensayos' },
     { tab: 'historial', texto: 'Historial' },
 ]
+const seccionesProveedores = [
+    { tab: '', texto: 'Registros' },
+    { tab: 'proveedores', texto: 'Proveedores' },
+]
+
+/** Enlace del menú con sus secciones debajo, que solo se abren y se cierran con la flecha. */
+function EnlaceDesplegable({ ruta, nombre, icono, secciones }: { ruta: string; nombre: string; icono: ReactNode; secciones: { tab: string; texto: string }[] }) {
+    const { pathname, search } = useLocation()
+    const [abierto, setAbierto] = useState(false)
+    const tab = new URLSearchParams(search).get('tab') ?? ''
+    const tabActiva = secciones.some(x => x.tab === tab) ? tab : ''
+    const idSecciones = 'secciones-' + ruta.slice(1)
+    return (
+        <>
+            <div className="relative mt-1">
+                <NavLink to={ruta} className={({ isActive }) => 'flex items-center gap-2.5 rounded-md py-2 pr-10 pl-3 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                    {icono}
+                    {nombre}
+                </NavLink>
+                <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto} aria-controls={idSecciones}
+                    aria-label={(abierto ? 'Ocultar' : 'Mostrar') + ' secciones de ' + nombre}
+                    className="absolute inset-y-0 right-1 my-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-[#a1a1aa] transition hover:bg-[#e4e4e7] hover:text-[#111111]">
+                    <svg className={'size-4 transition-transform duration-200 ' + (abierto ? 'rotate-180' : '')} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                </button>
+            </div>
+            <div id={idSecciones} inert={!abierto} className={'grid transition-[grid-template-rows,opacity] duration-200 ease-out ' + (abierto ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0')}>
+                <div className="overflow-hidden">
+                    <div className="mt-1 ml-[19px] space-y-0.5 border-l border-[#e4e4e7] pl-2 text-[12.5px]">
+                        {secciones.map(x => {
+                            const activa = pathname === ruta && tabActiva === x.tab
+                            return (
+                                <Link key={x.tab} to={ruta + (x.tab && '?tab=' + x.tab)} aria-current={activa ? 'page' : undefined}
+                                    className={'relative block rounded-md px-2 py-[7px] whitespace-nowrap transition before:absolute before:inset-y-1.5 before:-left-[9px] before:w-0.5 before:rounded-full ' + (activa ? 'bg-[#fef2f2] font-semibold text-[#e1251b] before:bg-[#e1251b]' : 'text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#111111]')}>{x.texto}</Link>
+                            )
+                        })}
+                    </div>
+                </div>
+            </div>
+        </>
+    )
+}
 
 function App() {
     const { pathname, search } = useLocation()
@@ -19,10 +60,6 @@ function App() {
     // Ficha abierta en la página actual (la página la comunica por el contexto)
     const [fichaAbierta, setFichaAbierta] = useState<FichaAbierta>(null)
 
-
-    // Desplegable de Control de Calidad en el menú: solo se abre y se cierra con su flecha
-    const [calidadAbierta, setCalidadAbierta] = useState(false)
-    const enCalidad = pathname === '/control-calidad'
 
     // Sesión de Supabase: undefined = comprobando, null = sin sesión
     const [sesion, setSesion] = useState<AuthSession | null | undefined>(auth ? undefined : null)
@@ -82,40 +119,16 @@ function App() {
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
                     </NavLink>
-                    <div className="relative mt-1">
-                        <NavLink to="/control-calidad" className={({ isActive }) => 'flex items-center gap-2.5 rounded-md py-2 pr-10 pl-3 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
-                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
-                            Control de Calidad
-                        </NavLink>
-                        <button type="button" onClick={() => setCalidadAbierta(!calidadAbierta)} aria-expanded={calidadAbierta} aria-controls="secciones-calidad"
-                            aria-label={calidadAbierta ? 'Ocultar secciones de Control de Calidad' : 'Mostrar secciones de Control de Calidad'}
-                            className="absolute inset-y-0 right-1 my-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-[#a1a1aa] transition hover:bg-[#e4e4e7] hover:text-[#111111]">
-                            <svg className={'size-4 transition-transform duration-200 ' + (calidadAbierta ? 'rotate-180' : '')} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                        </button>
-                    </div>
-                    <div id="secciones-calidad" inert={!calidadAbierta} className={'grid transition-[grid-template-rows,opacity] duration-200 ease-out ' + (calidadAbierta ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0')}>
-                        <div className="overflow-hidden">
-                            <div className="mt-1 ml-[19px] space-y-0.5 border-l border-[#e4e4e7] pl-2 text-[12.5px]">
-                                {seccionesCalidad.map(x => {
-                                    const activa = enCalidad && (pestañas[qs.get('tab') ?? ''] ? qs.get('tab') : '') === x.tab
-                                    return (
-                                        <Link key={x.tab} to={'/control-calidad' + (x.tab && '?tab=' + x.tab)} aria-current={activa ? 'page' : undefined}
-                                            className={'relative block rounded-md px-2 py-[7px] whitespace-nowrap transition before:absolute before:inset-y-1.5 before:-left-[9px] before:w-0.5 before:rounded-full ' + (activa ? 'bg-[#fef2f2] font-semibold text-[#e1251b] before:bg-[#e1251b]' : 'text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#111111]')}>{x.texto}</Link>
-                                    )
-                                })}
-                            </div>
-                        </div>
-                    </div>
+                    <EnlaceDesplegable ruta="/control-calidad" nombre="Control de Calidad" secciones={seccionesCalidad}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>} />
 
                     <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Formularios</p>
                     <NavLink to="/reclamaciones" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
                         Reclamaciones
                     </NavLink>
-                    <NavLink to="/proveedores" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>
-                        Proveedores
-                    </NavLink>
+                    <EnlaceDesplegable ruta="/proveedores" nombre="Proveedores" secciones={seccionesProveedores}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>} />
                     <NavLink to="/no-conformidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
                         No conformidad

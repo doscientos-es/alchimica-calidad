@@ -112,7 +112,7 @@ textarea::placeholder,
   table.tabla-movil td[data-m=titulo] { order: 0; flex: 1 1 0; min-width: 0; font-size: 14px; }
   table.tabla-movil td[data-m=estado] { order: 1; flex: 0 0 auto; margin-left: auto; text-align: right; }
   table.tabla-movil td[data-m=meta] { order: 3; flex: 0 1 auto; font-size: 12px; color: #71717a; }
-  table.tabla-movil td[data-m=meta] + td[data-m=meta]::before { content: '·'; margin-right: 8px; }
+  table.tabla-movil td[data-m=meta] ~ td[data-m=meta]::before { content: '·'; margin-right: 8px; }
   table.tabla-movil td[data-m=acciones] { order: 4; flex-basis: 100%; margin-top: 8px; text-align: left; }
   table.tabla-movil tr.hidden { display: none; }
   table.tabla-movil td[data-m=oculto],
