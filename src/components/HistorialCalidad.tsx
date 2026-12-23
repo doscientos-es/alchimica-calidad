@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AutocompleteCombobox, SelectField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
-import { fechaCorta, mensajeError } from '../lib/datos'
+import { fechaCorta, hoy, mensajeError } from '../lib/datos'
 
 type Cambio = { campo: string; antes: unknown; despues: unknown }
 type Entrada = {
@@ -49,6 +49,31 @@ function inicioPeriodo(periodo: string) {
     if (periodo === 'anio') return `${d.getFullYear()}-01-01`
     d.setDate(d.getDate() - (periodo === 'hoy' ? 0 : periodo === '7' ? 6 : 29))
     return diaLocal(d)
+}
+
+/** Celda de CSV para Excel. */
+const celda = (v: string) => {
+    // Un lote como 0153 perdería el cero: Excel lo leería como el número 153
+    if (/^0\d+$/.test(v)) v = `="${v}"`
+    // Un texto que empieza como una fórmula se guarda como texto, para que Excel no lo ejecute
+    else if (/^[=+\-@\t\r]/.test(v) && !/^-?\d+([.,]\d+)?$/.test(v)) v = "'" + v
+    return '"' + v.replace(/"/g, '""') + '"'
+}
+/** Descarga las entradas en un CSV para Excel, con una fila por cada dato cambiado. */
+function exportar(entradas: Entrada[]) {
+    const filas = [['Fecha', 'Hora', 'Tipo', 'Lote / NC', 'Acción', 'Usuario', 'Dato', 'Antes', 'Después']]
+    for (const e of entradas) {
+        const base = [fecha(e.created_at), hora(e.created_at), e.tipo, e.referencia ?? '', NOMBRE_ACCION[e.accion], e.usuario || 'Sistema']
+        if (!e.cambios.length) filas.push([...base, '', '', ''])
+        for (const c of e.cambios) filas.push([...base, etiqueta(c.campo), ...[c.antes, c.despues].map(v => (valor(v) === '—' ? '' : valor(v)))])
+    }
+    const csv = '\uFEFF' + filas.map(f => f.map(celda).join(';')).join('\r\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `alchibesa_historial_${hoy()}.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 /** Historial de cambios de lotes y no conformidades, lo más reciente arriba. */
@@ -134,6 +159,7 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
             .join(' ').toLowerCase().includes(q)
     })
 
+    const listo = !!entradas && (!loteElegido || !!ncsDelLote)
     const pagina = visibles.slice(0, mostrar)
 
     const colorAccion = { Creado: 'bg-[#ecfdf3] text-[#067647]', Modificado: 'bg-[#eff4ff] text-[#1d4ed8]', Eliminado: 'bg-[#fde9e8] text-[#b42318]' }
@@ -142,7 +168,11 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
         <section className="overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e4e7] px-5 py-3">
                 <h2 className="text-[13px] font-semibold">Historial de cambios <span className="font-normal text-[#71717a]">· lotes y no conformidades</span></h2>
-                <span className="text-xs text-[#71717a] tabular-nums">{visibles.length} {visibles.length === 1 ? 'cambio' : 'cambios'}</span>
+                <button type="button" onClick={() => exportar(visibles)} disabled={!listo || !visibles.length} title="Descarga para Excel los cambios que se ven, con los filtros aplicados"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111] disabled:pointer-events-none disabled:opacity-50 print:hidden">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                    Exportar
+                </button>
             </div>
             <div className="flex flex-wrap items-end gap-3 border-b border-[#e4e4e7] bg-[#fafafa] px-5 py-3">
                 <AutocompleteCombobox label="Buscar" placeholder="Lote, NC, usuario, campo…" className="w-full sm:min-w-44 sm:flex-1" allowsCustomValue
