@@ -10,7 +10,7 @@ import { Nota } from '../components/Nota'
 import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
-type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
+type Fila = { id: string; numero: string; fecha_recepcion: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
 type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
 const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
 
@@ -71,7 +71,7 @@ export function AperturaReclamaciones() {
 
     const consultaLista = () => supabase!
         .from('reclamaciones')
-        .select('id, numero, fecha_recepcion, cliente, producto, motivo, estado, coste_total')
+        .select('id, numero, fecha_recepcion, producto, motivo, estado, coste_total')
         .order('created_at', { ascending: false })
 
     const cargarLista = async () => {
@@ -129,15 +129,25 @@ export function AperturaReclamaciones() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Lotes registrados en Recepción de proveedores (el más reciente primero)
+    // Lotes fabricados (Control de Calidad) y lotes recibidos (Proveedores), el más reciente primero
+    const [fabricados, setFabricados] = useState<{ id: string; numero: string; producto_id: string }[]>([])
+    const [productos, setProductos] = useState<{ id: string; nombre: string }[]>([])
     const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
     useEffect(() => {
         supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
             .then(({ data }) => setRecepciones(data ?? []))
+        supabase?.from('lotes').select('id, numero, producto_id').order('created_at', { ascending: false })
+            .then(({ data }) => setFabricados(data ?? []))
+        supabase?.from('productos').select('id, nombre').then(({ data }) => setProductos(data ?? []))
     }, [])
-    const lotes = [...new Map(recepciones
-        .filter(r => r.lote_proveedor?.trim())
-        .map(r => [r.lote_proveedor!.trim(), { id: r.lote_proveedor!.trim(), materia: r.materia_prima, proveedor: r.proveedor.trim() }])).values()]
+    // clave: el mismo número puede repetirse en dos productos o venir también de un proveedor
+    const lotes = [
+        ...fabricados.map(l => ({ clave: 'f:' + l.id, id: l.numero.trim(), materia: productos.find(p => p.id === l.producto_id)?.nombre ?? null, origen: 'Fabricado' })),
+        ...new Map(recepciones
+            .filter(r => r.lote_proveedor?.trim())
+            .map(r => [r.lote_proveedor!.trim(), { clave: 'p:' + r.lote_proveedor!.trim(), id: r.lote_proveedor!.trim(), materia: r.materia_prima, origen: 'Proveedor: ' + r.proveedor.trim() }])).values(),
+    ]
+    const loteElegido = lotes.find(l => l.id === ficha?.lote && l.materia === ficha?.producto) ?? lotes.find(l => l.id === ficha?.lote)
 
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
     const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
@@ -256,7 +266,7 @@ export function AperturaReclamaciones() {
     }
 
     const total = ficha ? importe(ficha.coste_producto) + importe(ficha.coste_portes) + importe(ficha.coste_personal) : 0
-    const visibles = (filas ?? []).filter(f => [f.numero, f.cliente, f.producto, f.motivo, f.estado].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    const visibles = (filas ?? []).filter(f => [f.numero, f.producto, f.motivo, f.estado].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
     const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
@@ -284,30 +294,29 @@ export function AperturaReclamaciones() {
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de reclamaciones</h2>
-                            <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, cliente, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
+                            <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">
                             <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                    <tr><th className="px-5 py-2.5">Número</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Cliente</th><th className="px-5 py-2.5">Producto</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5 text-right">Coste</th><th className="px-5 py-2.5"></th></tr>
+                                    <tr><th className="px-5 py-2.5">Número</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Producto</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5 text-right">Coste</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                     {filas === null ? (
                                         [0, 1, 2, 3].map(i => (
-                                            <tr key={i} aria-hidden="true">{[24, 16, 32, 28, 14, 16, 4].map((w, j) => <td key={j}><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
+                                            <tr key={i} aria-hidden="true">{[24, 16, 28, 14, 16, 4].map((w, j) => <td key={j}><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
                                         ))
                                     ) : visibles.length ? visibles.map(f => (
                                         <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
                                             <td data-m="titulo" className="font-semibold">{f.numero}</td>
                                             <td data-m="meta">{fechaCorta(f.fecha_recepcion)}</td>
-                                            <td data-m="meta">{f.cliente || '—'}</td>
                                             <td data-m="meta">{f.producto || '—'}</td>
                                             <td data-m="estado"><span className={claseEstado(f.estado)}>{f.estado}</span></td>
                                             <td data-m="meta" className="text-right font-medium tabular-nums">{euros(Number(f.coste_total))}</td>
                                             <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                         </tr>
                                     )) : (
-                                        <tr><td colSpan={7} className="py-12! text-center">
+                                        <tr><td colSpan={6} className="py-12! text-center">
                                             {filas.length ? (
                                                 <>
                                                     <p className="font-medium">Ninguna reclamación coincide con la búsqueda.</p>
@@ -363,15 +372,15 @@ export function AperturaReclamaciones() {
                                 <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
                                 <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder="Buscar lote…"
                                     emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
-                                    menuTrigger="focus" filterMode="external" items={filtrar(lotes, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
-                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{(l.materia || l.proveedor) && <span className="text-xs text-[#71717a]">{[l.materia, l.proveedor].filter(Boolean).join(' · ')}</span>}</span>}
+                                    menuTrigger="focus" filterMode="external" items={filtrar(lotes, ficha.lote)} getItemKey={l => l.clave} getItemLabel={l => l.id}
+                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span><span className="text-xs text-[#71717a]">{[l.materia, l.origen].filter(Boolean).join(' · ')}</span></span>}
                                     inputValue={ficha.lote} onInputChange={campo('lote')}
-                                    value={lotes.some(l => l.id === ficha.lote) ? ficha.lote : null}
+                                    value={loteElegido?.clave ?? null}
                                     onChange={(k, l) => {
                                         if (k === null) return
                                         // El producto se cambia si estaba vacío o lo había puesto un lote; si lo escribiste a mano, se respeta
                                         const puestoPorLote = lotes.some(x => x.materia && x.materia === ficha.producto)
-                                        campo('lote')(String(k))
+                                        campo('lote')(l?.id ?? String(k))
                                         if (l?.materia && (!ficha.producto.trim() || puestoPorLote)) campo('producto')(l.materia)
                                     }} />
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
