@@ -5,12 +5,25 @@ import { auth, supabase } from './lib/auth'
 import type { FichaAbierta } from './lib/datos'
 import { MenuUsuario } from './components/MenuUsuario'
 
+/** Secciones de Control de Calidad, en el orden de sus pestañas. */
+const seccionesCalidad = [
+    { tab: '', texto: 'Resumen' },
+    { tab: 'productos', texto: 'Productos y especificaciones' },
+    { tab: 'lotes', texto: 'Lotes y ensayos' },
+    { tab: 'historial', texto: 'Historial' },
+]
+
 function App() {
     const { pathname, search } = useLocation()
 
     // Ficha abierta en la página actual (la página la comunica por el contexto)
     const [fichaAbierta, setFichaAbierta] = useState<FichaAbierta>(null)
 
+
+    // Desplegable de Control de Calidad en el menú: null = abierto solo si se está en esa página
+    const [calidadManual, setCalidadManual] = useState<boolean | null>(null)
+    const enCalidad = pathname === '/control-calidad'
+    const calidadAbierta = calidadManual ?? enCalidad
 
     // Sesión de Supabase: undefined = comprobando, null = sin sesión
     const [sesion, setSesion] = useState<AuthSession | null | undefined>(auth ? undefined : null)
@@ -70,10 +83,26 @@ function App() {
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
                     </NavLink>
-                    <NavLink to="/control-calidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
-                        Control de Calidad
-                    </NavLink>
+                    <div className="relative mt-1">
+                        <NavLink to="/control-calidad" onClick={() => setCalidadManual(true)} className={({ isActive }) => 'flex items-center gap-2.5 rounded-md py-2 pr-10 pl-3 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
+                            Control de Calidad
+                        </NavLink>
+                        <button type="button" onClick={() => setCalidadManual(!calidadAbierta)} aria-expanded={calidadAbierta} aria-controls="secciones-calidad"
+                            aria-label={calidadAbierta ? 'Ocultar secciones de Control de Calidad' : 'Mostrar secciones de Control de Calidad'}
+                            className="absolute inset-y-0 right-1 my-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-[#a1a1aa] transition hover:bg-[#e4e4e7] hover:text-[#111111]">
+                            <svg className={'size-4 transition-transform ' + (calidadAbierta ? 'rotate-180' : '')} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                        </button>
+                    </div>
+                    <div id="secciones-calidad" hidden={!calidadAbierta} className="mt-1 ml-5 space-y-0.5 border-l border-[#e4e4e7] pl-2.5">
+                        {seccionesCalidad.map(x => {
+                            const activa = enCalidad && (pestañas[qs.get('tab') ?? ''] ? qs.get('tab') : '') === x.tab
+                            return (
+                                <Link key={x.tab} to={'/control-calidad' + (x.tab && '?tab=' + x.tab)} aria-current={activa ? 'page' : undefined}
+                                    className={'block rounded-md px-2.5 py-1.5 transition ' + (activa ? 'font-semibold text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>{x.texto}</Link>
+                            )
+                        })}
+                    </div>
 
                     <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Formularios</p>
                     <NavLink to="/reclamaciones" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
