@@ -1,7 +1,7 @@
 /** Bucket privado de Supabase Storage con los anexos de las reclamaciones. */
 export const BUCKET_RECLAMACIONES = 'reclamaciones'
 
-export type Archivo = { nombre: string; ruta: string }
+export type Archivo = { nombre: string; ruta: string; bytes?: number }
 /** Archivos de un anexo: los ya subidos, los nuevos pendientes de guardar y los marcados para quitar. */
 export type Adjuntos = { existentes: Archivo[]; nuevos: File[]; borrar: string[] }
 export const adjuntosVacios = (): Adjuntos => ({ existentes: [], nuevos: [], borrar: [] })

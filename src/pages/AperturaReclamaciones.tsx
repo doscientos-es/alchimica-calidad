@@ -109,7 +109,7 @@ export function AperturaReclamaciones() {
         const adjuntos = adjuntosFicha()
         await Promise.all(ANEXOS.map(async a => {
             const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${a.clave}`, { sortBy: { column: 'name', order: 'asc' } })
-            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}` }))
+            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}`, bytes: o.metadata?.size }))
         }))
         setFicha({
             id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),

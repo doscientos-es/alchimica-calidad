@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { type Adjuntos } from '../lib/anexos'
 import { VistaArchivo } from './VistaArchivo'
 
-const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 const MAX = 20 * 1024 * 1024
 
 type Props = {
@@ -30,7 +29,7 @@ export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota }:
     const total = visibles.length + valor.nuevos.length
 
     return (
-        <div className={'flex flex-col rounded-md border bg-white transition ' + (encima ? 'border-[#e1251b] ring-2 ring-[#fde9e8]' : 'border-[#e4e4e7]')}
+        <div className={'flex min-w-0 flex-col rounded-lg border bg-white transition ' + (encima ? 'border-[#e1251b] ring-2 ring-[#fde9e8]' : 'border-[#e4e4e7]')}
             onDragOver={e => { e.preventDefault(); setEncima(true) }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setEncima(false) }}
             onDrop={e => { e.preventDefault(); setEncima(false); añadir(e.dataTransfer.files) }}>
             {/* Cabecera: número, título y nº de archivos */}
@@ -40,27 +39,28 @@ export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota }:
                 {total > 0 && <span className="shrink-0 rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{total} {total === 1 ? 'archivo' : 'archivos'}</span>}
             </div>
 
-            <div className="flex flex-1 flex-col gap-2.5 p-3.5">
-                {total > 0 && (
-                    <ul className="grid grid-cols-2 gap-2.5">
-                        {visibles.map(a => (
-                            <VistaArchivo key={a.ruta} archivo={a} onQuitar={() => onChange({ ...valor, borrar: [...valor.borrar, a.ruta] })} />
-                        ))}
-                        {valor.nuevos.map((f, i) => (
-                            <VistaArchivo key={i + f.name} archivo={f} detalle={`${tamaño(f.size)} · al guardar`}
-                                onQuitar={() => onChange({ ...valor, nuevos: valor.nuevos.filter((_, j) => j !== i) })} />
-                        ))}
-                    </ul>
-                )}
-                <button type="button" onClick={() => input.current?.click()}
-                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-[#d4d4d8] px-3 py-2.5 text-[13px] text-[#71717a] transition hover:border-[#111111] hover:text-[#111111] print:hidden">
-                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>
-                    Adjuntar archivos <span className="text-[#a1a1aa] max-sm:hidden">o arrástralos aquí</span>
-                </button>
+            <div className="flex flex-1 flex-col gap-3 p-3.5">
+                {/* Archivos en cuadrícula; el botón de adjuntar es una casilla más, o toda la fila si aún no hay ninguno */}
+                <ul className={total ? 'grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,100%),1fr))] gap-3 max-sm:grid-cols-2' : 'flex flex-1'}>
+                    {visibles.map(a => (
+                        <VistaArchivo key={a.ruta} archivo={a} onQuitar={() => onChange({ ...valor, borrar: [...valor.borrar, a.ruta] })} />
+                    ))}
+                    {valor.nuevos.map((f, i) => (
+                        <VistaArchivo key={i + f.name} archivo={f} onQuitar={() => onChange({ ...valor, nuevos: valor.nuevos.filter((_, j) => j !== i) })} />
+                    ))}
+                    <li className={'print:hidden ' + (total ? '' : 'flex flex-1')}>
+                        <button type="button" onClick={() => input.current?.click()}
+                            className={'flex size-full cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#d4d4d8] px-3 text-center text-[13px] font-medium text-[#52525b] transition hover:border-[#111111] hover:bg-[#fafafa] hover:text-[#111111] ' + (total ? 'min-h-28 py-3' : 'py-6')}>
+                            <svg className="mb-0.5 size-5 text-[#a1a1aa]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
+                            {total ? 'Añadir otro' : 'Adjuntar archivos'}
+                            <span className="text-xs font-normal text-[#a1a1aa] max-sm:hidden">o arrástralo aquí</span>
+                        </button>
+                    </li>
+                </ul>
                 <input ref={input} type="file" multiple className="hidden" onChange={e => { añadir(e.target.files); e.target.value = '' }} />
                 {aviso && <p className="text-xs text-[#e1251b]">{aviso}</p>}
                 <textarea aria-label={`Nota del anexo ${numero}`} rows={2} placeholder="Nota (opcional)" value={nota} onChange={e => onNota(e.target.value)}
-                    className="mt-auto w-full resize-y rounded-md border border-[#e4e4e7] bg-[#fafafa] px-2.5 py-2 text-[13px] outline-none placeholder:text-[#a1a1aa] focus:border-[#111111] focus:bg-white" />
+                    className="mt-auto w-full resize-y rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-2.5 py-2 text-[13px] outline-none placeholder:text-[#a1a1aa] focus:border-[#111111] focus:bg-white" />
             </div>
         </div>
     )

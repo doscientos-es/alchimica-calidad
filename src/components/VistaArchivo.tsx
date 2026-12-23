@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/auth'
 import { BUCKET_RECLAMACIONES, nombreVisible, type Archivo } from '../lib/anexos'
 
+const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 const extension = (nombre: string) => (nombre.includes('.') ? nombre.split('.').pop()!.toLowerCase() : '')
 const tipoVista = (nombre: string) => {
     const ext = extension(nombre)
@@ -19,14 +20,15 @@ async function enlace(a: Archivo, segundos: number, descarga = false) {
 type Props = {
     /** Archivo ya subido, o uno recién elegido que aún no se ha guardado */
     archivo: Archivo | File
-    detalle?: string
     onQuitar: () => void
 }
 
 /** Miniatura de un archivo: vista previa de imágenes y PDF, que se abre en grande al pulsarla. */
-export function VistaArchivo({ archivo, detalle, onQuitar }: Props) {
+export function VistaArchivo({ archivo, onQuitar }: Props) {
     const nuevo = archivo instanceof File
     const nombre = nuevo ? archivo.name : nombreVisible(archivo.nombre)
+    const bytes = nuevo ? archivo.size : archivo.bytes
+    const detalle = [extension(nombre).toUpperCase(), bytes ? tamaño(bytes) : ''].filter(Boolean).join(' · ')
     const ruta = nuevo ? '' : archivo.ruta
     const [url, setUrl] = useState('')
     const [urlRota, setUrlRota] = useState('')
@@ -65,30 +67,29 @@ export function VistaArchivo({ archivo, detalle, onQuitar }: Props) {
     const boton = 'inline-flex cursor-pointer items-center rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium transition hover:bg-[#fafafa]'
 
     return (
-        <li className="relative overflow-hidden rounded-md border border-[#e4e4e7] bg-white">
+        <li className="group/archivo relative overflow-hidden rounded-lg border border-[#e4e4e7] bg-white transition hover:border-[#d4d4d8] hover:shadow-md">
             <button type="button" onClick={abrir} disabled={!pulsable} title={tipo ? 'Ver en grande' : nuevo ? undefined : 'Descargar'}
-                className="group block w-full cursor-pointer text-left disabled:cursor-default">
-                <span className="relative flex h-32 items-center justify-center overflow-hidden bg-[#f4f4f5] print:hidden">
+                className="block w-full cursor-pointer text-left disabled:cursor-default">
+                <span className="relative flex aspect-video items-center justify-center overflow-hidden bg-[#f4f4f5] print:hidden">
                     {tipo === 'imagen' && url ? (
-                        <img src={url} alt="" loading="lazy" onError={() => setUrlRota(url)} className="size-full object-cover transition group-hover:scale-105" />
+                        <img src={url} alt="" loading="lazy" onError={() => setUrlRota(url)} className="size-full object-cover transition duration-300 group-hover/archivo:scale-105" />
                     ) : tipo === 'pdf' && url ? (
                         // Primera página del PDF a mitad de tamaño (la barra de desplazamiento queda fuera);
                         // sin eventos, para que el clic abra la vista grande
-                        <iframe src={url + '#toolbar=0&navpanes=0&scrollbar=0&view=FitH'} title="" tabIndex={-1} aria-hidden="true" loading="lazy" className="pointer-events-none absolute top-0 left-0 h-[36rem] w-[calc(200%+2.5rem)] max-w-none origin-top-left scale-50 border-0" />
+                        <iframe src={url + '#toolbar=0&navpanes=0&scrollbar=0&view=FitH'} title="" tabIndex={-1} aria-hidden="true" loading="lazy" className="pointer-events-none absolute -top-1 -left-1 h-[36rem] w-[calc(200%+2.5rem)] max-w-none origin-top-left scale-50 border-0" />
                     ) : (
                         <span className="flex flex-col items-center gap-1.5 text-[#71717a]">
                             <svg className="size-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5" /></svg>
-                            <span className="text-[11px] font-semibold uppercase">{extension(nombre) || 'archivo'}</span>
-                        </span>
+                                                    </span>
                     )}
                 </span>
-                <span className="block border-t border-[#f4f4f5] px-2.5 py-1.5">
-                    <span className="block truncate text-[13px] group-enabled:group-hover:text-[#e1251b]" title={nombre}>{nombre}</span>
-                    {detalle && <span className="block truncate text-xs text-[#71717a]">{detalle}</span>}
+                <span className="block border-t border-[#f4f4f5] px-3 py-2">
+                    <span className="block truncate text-[13px] font-medium" title={nombre}>{nombre}</span>
+                    <span className="mt-0.5 block truncate text-xs text-[#71717a]">{detalle}{nuevo && <span className="text-[#a16207]"> · Sin guardar</span>}</span>
                 </span>
             </button>
             <button type="button" aria-label={`Quitar ${nombre}`} title="Quitar" onClick={onQuitar}
-                className="absolute top-1.5 right-1.5 cursor-pointer rounded-md border border-[#e4e4e7] bg-white p-1.5 text-[#52525b] shadow-sm transition hover:bg-[#fde9e8] hover:text-[#e1251b] print:hidden">
+                className="absolute top-2 right-2 cursor-pointer rounded-full bg-white/95 p-1.5 text-[#52525b] shadow-sm ring-1 ring-black/10 transition group-focus-within/archivo:opacity-100 group-hover/archivo:opacity-100 hover:bg-[#e1251b] hover:text-white pointer-fine:opacity-0 print:hidden">
                 <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
 
