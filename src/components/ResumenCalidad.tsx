@@ -38,20 +38,26 @@ function Cifra({ titulo, valor, icono, pie, onPress }: { titulo: string; valor: 
     )
 }
 
+// Forma de flecha de cada paso (en ordenador): el primero empieza recto y el último acaba recto
+const formaPaso = (numero: number) => numero === 1 ? 'lg:[clip-path:polygon(0_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,0_100%)]'
+    : numero === 5 ? 'lg:[clip-path:polygon(0_0,100%_0,100%_100%,0_100%,14px_50%)]'
+        : 'lg:[clip-path:polygon(0_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,0_100%,14px_50%)]'
+
 /** Paso del flujo de trabajo: un botón que lleva directamente a hacerlo. */
 function Paso({ numero, nombre, detalle, avisos = 0, icono, onPress, disabled }: { numero: number; nombre: string; detalle: string; avisos?: number; icono: ReactNode; onPress: () => void; disabled?: boolean }) {
     return (
-        <li>
+        <li className={numero > 1 ? 'lg:-ml-2.5' : ''}>
             <button type="button" onClick={onPress} disabled={disabled}
-                className="group flex h-full w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition hover:bg-[#fafafa] disabled:pointer-events-none disabled:opacity-50 lg:max-xl:px-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[#111111] lg:max-xl:hidden">
+                className={'group flex h-full w-full cursor-pointer items-center gap-3 rounded-md bg-[#f4f4f5] px-4 py-2.5 text-left transition-colors outline-none hover:bg-[#111111] hover:text-white focus-visible:bg-[#111111] focus-visible:text-white disabled:pointer-events-none disabled:opacity-50 lg:pr-6 '
+                    + (numero > 1 ? 'lg:rounded-l-none lg:pl-7 ' : '') + (numero < 5 ? 'lg:rounded-r-none ' : '') + formaPaso(numero)}>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-[#111111] transition-colors group-hover:bg-[#e1251b] group-hover:text-white group-focus-visible:bg-[#e1251b] group-focus-visible:text-white lg:max-xl:hidden">
                     <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icono}</svg>
                 </span>
                 <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold">{numero}. {nombre}</span>
-                    <span className="block truncate text-xs text-[#71717a]">{detalle}</span>
+                    <span className="block truncate text-xs text-[#71717a] transition-colors group-hover:text-[#d4d4d8] group-focus-visible:text-[#d4d4d8]">{detalle}</span>
                 </span>
-                {avisos > 0 && <span className="shrink-0 rounded-full bg-[#fdf3e1] px-2 py-0.5 text-xs font-medium text-[#8a4b0f] tabular-nums">{avisos}</span>}
+                {avisos > 0 && <span className="shrink-0 lg:max-xl:hidden rounded-full bg-[#fdf3e1] px-2 py-0.5 text-xs font-medium text-[#8a4b0f] tabular-nums">{avisos}</span>}
             </button>
         </li>
     )
@@ -163,7 +169,7 @@ export function ResumenCalidad({ lotes, productos, onLote, onProducto, onIr, onE
 
             <section className={caja + ' overflow-hidden'}>
                 <div className={franja}><h2 className="text-[13px] font-semibold">Flujo de trabajo</h2></div>
-                <ol className="grid divide-[#f4f4f5] max-lg:divide-y lg:grid-cols-5 lg:divide-x">
+                <ol className="grid gap-2 px-5 pt-4 lg:grid-cols-5 lg:gap-0">
                     <Paso numero={1} nombre="Producto" detalle="Crear uno nuevo" onPress={() => onProducto(null)} icono={<path d="M12 5v14M5 12h14" />} />
                     <Paso numero={2} nombre="Lote" detalle="Registrar un lote" onPress={() => onLote(null)} disabled={!productos.length} icono={<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />} />
                     <Paso numero={3} nombre="Ensayos" detalle={sinEnsayos.length ? 'Rellenar' : 'Todo completo'} avisos={sinEnsayos.length}
@@ -173,7 +179,7 @@ export function ResumenCalidad({ lotes, productos, onLote, onProducto, onIr, onE
                         onPress={() => porDecidir ? onLote(porDecidir.id, 'liberacion') : onIr('lotes')} icono={<path d="m5 12 5 5L20 7" />} />
                     <Paso numero={5} nombre="Informe" detalle="Descargar Excel" onPress={onExportar} disabled={!total} icono={<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />} />
                 </ol>
-                <p className="border-t border-[#f4f4f5] px-5 py-3 text-xs text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
+                <p className="px-5 py-3 text-xs text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
             </section>
         </div>
     )
