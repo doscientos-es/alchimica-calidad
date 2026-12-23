@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
@@ -33,6 +33,8 @@ type Tab = 'inicio' | 'productos' | 'lotes' | 'historial'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
 
 const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+/** Para buscar sin tener en cuenta mayúsculas ni acentos. */
+const simple = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
 const numeroONull = (v: string) => (v.trim() === '' ? null : Number(v))
 
 /** Lee de Supabase productos, especificaciones, lotes y resultados, y los junta en una estructura cómoda. */
@@ -94,8 +96,10 @@ export function ControlCalidad() {
     const [error, setError] = useState('')
     const [aviso, setAviso] = useState('')
     // Errores junto al campo (borde rojo + mensaje)
-    const [errorCampo, setErrorCampo] = useState<{ nombre?: string; numero?: string }>({})
+    const [errorCampo, setErrorCampo] = useState<{ nombre?: string; numero?: string; producto?: string }>({})
     const [guardando, setGuardando] = useState(false)
+    // Lo que se está escribiendo en el buscador de producto del lote (null = se ve el producto elegido)
+    const [textoProducto, setTextoProducto] = useState<string | null>(null)
     const [borrado, setBorrado] = useState<Borrado>(null)
     const [confirmarSpecs, setConfirmarSpecs] = useState(false)
 
@@ -237,11 +241,12 @@ export function ControlCalidad() {
         const old = id ? datos.batches.find(x => x.id === id) : undefined
         setParams({ tab: 'lotes', lote: old?.id ?? 'nuevo' }, { replace: params.has('lote') })
         setEditBatch(id ?? 'new')
+        setTextoProducto(null)
         setBatchDraft(
             old
                 ? structuredClone(old)
                 : {
-                    id: '', productId: datos.products[0].id, number: '', date: hoy(), manufacturer: '',
+                    id: '', productId: '', number: '', date: hoy(), manufacturer: '',
                     operator: '', results: {}, rechecks: {}, decision: 'Pendiente', reviewer: '', reviewDate: '', notes: '',
                 },
         )
@@ -282,7 +287,14 @@ export function ControlCalidad() {
         if (!supabase || !batchDraft || !db) return
         limpiarMensajes()
         const number = batchDraft.number.trim()
-        if (!number) { setError('Revisa los campos marcados.'); setErrorCampo({ numero: 'Introduce el número de lote.' }); return }
+        if (!number || !batchDraft.productId) {
+            setError('Revisa los campos marcados.')
+            setErrorCampo({
+                producto: batchDraft.productId ? undefined : 'Elige un producto de la lista.',
+                numero: number ? undefined : 'Introduce el número de lote.',
+            })
+            return
+        }
         if (db.batches.some(x => x.number.toLowerCase() === number.toLowerCase() && x.productId === batchDraft.productId && x.id !== batchDraft.id)) {
             setError('Ya existe ese número de lote para el producto.')
             return
@@ -407,6 +419,9 @@ export function ControlCalidad() {
         counts[s] = (counts[s] || 0) + 1
     })
     const batchProduct = batchDraft ? product(batchDraft.productId) : undefined
+    const buscado = simple(textoProducto ?? '')
+    // Con el producto ya elegido se ven todos, para poder cambiarlo; se filtra al escribir otra cosa
+    const productosVisibles = (db?.products ?? []).filter(p => !buscado || buscado === simple(batchProduct?.name ?? '') || simple(p.name).includes(buscado))
     const savedBatch = db?.batches.find(x => x.id === batchDraft?.id)
     const btnPrimario = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50 print:hidden'
     const btnSecundario = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111] print:hidden'
@@ -749,9 +764,23 @@ export function ControlCalidad() {
                             <div className={tarjeta}>
                                 <h2 className="mb-6 text-[13px] font-semibold">Datos del lote</h2>
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
-                                    <SelectField label="Producto" isDisabled={editBatch !== 'new'} description={editBatch !== 'new' ? 'No se cambia en lotes existentes (trazabilidad).' : undefined}
-                                        items={db.products} getItemKey={p => p.id} getItemLabel={p => p.name} value={batchDraft.productId}
-                                        onChange={k => k !== null && setBatchDraft(b => b && { ...b, productId: String(k), results: {}, rechecks: {} })} />
+                                    {editBatch === 'new' ? (
+                                        <AutocompleteCombobox label={<>Producto <span className="text-[#e1251b]" aria-hidden="true">*</span></>} isRequired placeholder="Buscar producto…" menuTrigger="focus" emptyState="Ningún producto coincide."
+                                            errorMessage={errorCampo.producto} isInvalid={!!errorCampo.producto}
+                                            filterMode="external" allowsEmptyCollection
+                                            items={productosVisibles} getItemKey={p => p.id} getItemLabel={p => p.name} value={batchDraft.productId || null}
+                                            inputValue={textoProducto ?? batchProduct?.name ?? ''} onInputChange={setTextoProducto}
+                                            onBlur={() => setTextoProducto(null)}
+                                            onChange={k => {
+                                                if (k === null) return
+                                                setTextoProducto(null)
+                                                if (k === batchDraft.productId) return
+                                                setErrorCampo(e => ({ ...e, producto: undefined }))
+                                                setBatchDraft(b => b && { ...b, productId: String(k), results: {}, rechecks: {} })
+                                            }} />
+                                    ) : (
+                                        <TextField label="Producto" disabled description="No se cambia en lotes existentes (trazabilidad)." value={batchProduct?.name ?? ''} />
+                                    )}
                                     <TextField label="Número de lote" placeholder="Ej.: L-26-0153" required value={batchDraft.number} errorMessage={errorCampo.numero} onChange={v => { setErrorCampo(e => ({ ...e, numero: undefined })); setBatchField('number')(v) }} />
                                     <TextField label="Fecha fabricación" type="date" value={batchDraft.date} onChange={setBatchField('date')} />
                                     <TextField label="Fabricante" placeholder="ALCHIBESA / ALCHIMICA / otro" value={batchDraft.manufacturer} onChange={setBatchField('manufacturer')} />
@@ -791,7 +820,7 @@ export function ControlCalidad() {
                                                 )}
                                             </div>
                                         )
-                                    }) : <p className="rounded-lg border border-dashed border-[#d4d4d8] px-4 py-6 text-center text-[13px] text-[#71717a]">Este producto no tiene especificaciones. Añádelas en «Productos».</p>}
+                                    }) : <p className="rounded-lg border border-dashed border-[#d4d4d8] px-4 py-6 text-center text-[13px] text-[#71717a]">{batchProduct ? 'Este producto no tiene especificaciones. Añádelas en «Productos».' : 'Elige un producto para ver sus ensayos.'}</p>}
                                 </div>
                                 <div className="overflow-x-auto max-sm:hidden">
                                     <table className={tabla + ' min-w-[900px]'}>
@@ -822,7 +851,7 @@ export function ControlCalidad() {
                                                     </tr>
                                                 )
                                             }) : (
-                                                <tr><td colSpan={9} className="text-[#71717a]">Este producto no tiene especificaciones. Añádelas en «Productos y especificaciones».</td></tr>
+                                                <tr><td colSpan={9} className="text-[#71717a]">{batchProduct ? 'Este producto no tiene especificaciones. Añádelas en «Productos y especificaciones».' : 'Elige un producto para ver sus ensayos.'}</td></tr>
                                             )}
                                         </tbody>
                                     </table>
