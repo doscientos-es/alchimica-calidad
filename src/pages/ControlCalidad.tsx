@@ -476,8 +476,8 @@ export function ControlCalidad() {
                 {db && tab === 'inicio' && (
                     <ResumenCalidad
                         lotes={db.batches.map(b => ({ id: b.id, numero: b.number, producto: product(b.productId)?.name ?? 'Producto eliminado', fecha: b.date, estado: batchStatus(b), decision: b.decision || 'Pendiente' }))}
-                        productos={db.products.map(p => ({ id: p.id, nombre: p.name, codigo: p.code, ensayos: p.tests.length }))}
-                        onLote={abrirLoteEn} onProducto={id => openProduct(id)} onIr={setTab} onExportar={exportCSV} />
+                        productos={db.products.length} sinEspecificar={db.products.filter(p => !p.tests.length).length}
+                        onLote={abrirLoteEn} onProducto={() => openProduct(null)} onIr={setTab} onExportar={exportCSV} />
                 )}
 
                 {/* ---------- PRODUCTOS ---------- */}
