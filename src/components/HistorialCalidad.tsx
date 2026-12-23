@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { AutocompleteCombobox, Button, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, SelectField } from '@doscientos/ui'
@@ -75,6 +75,21 @@ function exportarExcel(entradas: Entrada[]) {
     a.download = `alchibesa_historial_${hoy()}.csv`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** Opción del menú Exportar: icono de color, nombre y para qué sirve. */
+function OpcionExportar({ nombre, detalle, color, icono, onPress }: { nombre: string; detalle: string; color: string; icono: ReactNode; onPress: () => void }) {
+    return (
+        <DropdownMenuItem onPress={onPress} textValue={nombre} className="cursor-pointer gap-3 rounded-lg px-2.5 py-2.5">
+            <span className={'flex size-9 shrink-0 items-center justify-center rounded-lg ' + color}>
+                <svg className="size-[18px] text-inherit! *:text-inherit!" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icono}</svg>
+            </span>
+            <span className="min-w-0">
+                <span className="block text-[13px] font-semibold text-[#111111]">{nombre}</span>
+                <span className="block text-xs text-[#71717a]!">{detalle}</span>
+            </span>
+        </DropdownMenuItem>
+    )
 }
 
 /** Documento para imprimir o guardar en PDF: solo se ve en papel. */
@@ -235,9 +250,11 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
                         Exportar
                         <svg className="size-3.5 text-[#71717a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                     </Button>
-                    <DropdownMenuContent placement="bottom end" aria-label="Exportar el historial">
-                        <DropdownMenuItem onPress={() => exportarExcel(visibles)}>Excel (CSV)</DropdownMenuItem>
-                        <DropdownMenuItem onPress={exportarPdf}>PDF / Imprimir</DropdownMenuItem>
+                    <DropdownMenuContent placement="bottom end" offset={6} aria-label="Exportar el historial" className="w-72 max-w-[calc(100vw-2rem)] rounded-xl p-1.5">
+                        <OpcionExportar nombre="Excel" detalle="Tabla para filtrar y ordenar" color="bg-[#ecfdf3] text-[#067647]!" onPress={() => exportarExcel(visibles)}
+                            icono={<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16" /></>} />
+                        <OpcionExportar nombre="PDF" detalle="Documento para imprimir o enviar" color="bg-[#fde9e8] text-[#e1251b]!" onPress={exportarPdf}
+                            icono={<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>} />
                     </DropdownMenuContent>
                 </DropdownMenuTrigger>
             </div>
