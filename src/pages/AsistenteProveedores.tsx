@@ -42,7 +42,7 @@ export function AsistenteProveedores() {
     const [errores, setErrores] = useState<Record<string, string>>({})
     const [params, setParams] = useSearchParams()
     const idUrl = params.get('id')
-    const tab = params.get('tab') === 'proveedores' ? 'proveedores' : 'registros'
+    const tab = params.get('tab') === 'valoracion' ? 'valoracion' : 'registros'
     const [busquedaProv, setBusquedaProv] = useState('')
 
     const consultaLista = () => supabase!
@@ -167,7 +167,7 @@ export function AsistenteProveedores() {
 
     const total = ficha ? ficha.p_plazo + ficha.p_envase + ficha.p_documentacion + ficha.p_administrativa : 0
     const visibles = (filas ?? []).filter(f => [f.numero_entrada, f.proveedor, f.materia_prima, f.dictamen].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
-    // Pestaña Proveedores: las recepciones agrupadas por proveedor (la primera de cada uno es la más reciente)
+    // Pestaña Valoración: las recepciones agrupadas por proveedor (la primera de cada uno es la más reciente)
     const porProveedor = new Map<string, Fila[]>()
     for (const f of filas ?? []) {
         const clave = f.proveedor.trim().toLowerCase()
@@ -195,7 +195,7 @@ export function AsistenteProveedores() {
                 <>
                     <nav className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden">
                         <button type="button" className={pestaña(tab === 'registros')} onClick={() => setParams({})}>Registros</button>
-                        <button type="button" className={pestaña(tab === 'proveedores')} onClick={() => setParams({ tab: 'proveedores' })}>Proveedores</button>
+                        <button type="button" className={pestaña(tab === 'valoracion')} onClick={() => setParams({ tab: 'valoracion' })}>Valoración</button>
                     </nav>
                     {/* ---------- LISTADO ---------- */}
                     <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
@@ -211,10 +211,10 @@ export function AsistenteProveedores() {
                             Nueva recepción
                         </button>
                     </EnCabeceraSolo>
-                    {tab === 'proveedores' ? (
+                    {tab === 'valoracion' ? (
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
-                            <h2 className="text-[13px] font-semibold">Listado de proveedores</h2>
+                            <h2 className="text-[13px] font-semibold">Valoración de proveedores</h2>
                             <SearchField aria-label="Buscar proveedor" placeholder="Buscar proveedor…" value={busquedaProv} onChange={setBusquedaProv} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">

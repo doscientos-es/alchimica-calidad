@@ -14,7 +14,7 @@ const seccionesCalidad = [
 ]
 const seccionesProveedores = [
     { tab: '', texto: 'Registros' },
-    { tab: 'proveedores', texto: 'Proveedores' },
+    { tab: 'valoracion', texto: 'Valoración' },
 ]
 
 /** Enlace del menú con sus secciones debajo, que solo se abren y se cierran con la flecha. */
@@ -90,7 +90,7 @@ function App() {
     const qs = new URLSearchParams(search)
     const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos', historial: 'Historial' }
     const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? '']
-        : pathname === '/proveedores' ? (qs.get('tab') === 'proveedores' ? 'Listado de proveedores' : 'Registros') : undefined
+        : pathname === '/proveedores' ? (qs.get('tab') === 'valoracion' ? 'Valoración' : 'Registros') : undefined
     const ficha = pathname === '/admin' ? (qs.get('nuevo') === '1' ? 'Nuevo trabajador' : qs.get('editar') ? 'Editar trabajador' : null)
         : pathname !== '/control-calidad' ? null
         : qs.get('tab') === 'historial' ? null
