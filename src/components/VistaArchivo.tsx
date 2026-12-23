@@ -39,7 +39,14 @@ export function VistaArchivo({ archivo, onQuitar }: Props) {
     useEffect(() => { if (abierto) dialogo.current?.showModal() }, [abierto])
 
     const descargar = async () => {
-        if (archivo instanceof File) return
+        if (archivo instanceof File) {
+            // Aún sin guardar: se descarga la copia que está en el navegador
+            const a = document.createElement('a')
+            a.href = url
+            a.download = nombre
+            a.click()
+            return
+        }
         const u = await enlace(archivo, 60, true)
         if (u) window.open(u, '_blank')
     }
@@ -84,7 +91,10 @@ export function VistaArchivo({ archivo, onQuitar }: Props) {
                     className="m-auto w-[min(64rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-lg bg-white p-0 shadow-xl backdrop:bg-black/60 print:hidden">
                     <div className="flex items-center gap-2 border-b border-[#e4e4e7] px-4 py-2.5">
                         <p className="min-w-0 flex-1 truncate text-[13px] font-semibold">{nombre}</p>
-                        {!nuevo && <button type="button" className={boton} onClick={descargar}>Descargar</button>}
+                        <button type="button" className={boton + ' gap-1.5'} onClick={descargar}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                            Descargar
+                        </button>
                         <button type="button" className={boton} onClick={() => dialogo.current?.close()}>Cerrar</button>
                     </div>
                     {tipo === 'pdf'
