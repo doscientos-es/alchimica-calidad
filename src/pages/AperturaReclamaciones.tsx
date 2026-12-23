@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
@@ -8,6 +9,7 @@ import { Segmentado } from '../components/Segmentado'
 import { AnexoArchivos } from '../components/AnexoArchivos'
 import { Nota } from '../components/Nota'
 import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
+import { prepararHojas, soltarHojas, type Hoja } from '../lib/impresion'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
 type Fila = { id: string; numero: string; fecha_recepcion: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
@@ -178,6 +180,21 @@ export function AperturaReclamaciones() {
         <Nota titulo={destino} valor={ficha?.circuito[codigo]?.notas ?? ''} onChange={v => tramo(codigo, 'notas', v)} />
     )
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
+
+    // Imprimir: primero se preparan las fotos y los PDF adjuntos, que salen detrás de la ficha
+    const [hojas, setHojas] = useState<Hoja[]>([])
+    const [preparando, setPreparando] = useState(false)
+    const imprimir = async () => {
+        if (!ficha || preparando) return
+        setPreparando(true)
+        setError('')
+        const r = await prepararHojas(ANEXOS.map(a => ({ titulo: a.titulo, adjuntos: ficha.adjuntos[a.clave] })))
+        flushSync(() => { setPreparando(false); setHojas(r.hojas) })
+        await Promise.all([...document.querySelectorAll<HTMLImageElement>('[data-hoja] img')].map(i => i.decode().catch(() => undefined)))
+        window.addEventListener('afterprint', () => { setHojas([]); soltarHojas(r.hojas) }, { once: true })
+        if (r.fuera.length) setError(`Estos archivos no salen en la impresión, solo su nombre: ${r.fuera.join(', ')}.`)
+        window.print()
+    }
 
     const guardar = async () => {
         if (!supabase || !ficha) return
@@ -352,11 +369,11 @@ export function AperturaReclamaciones() {
                             </div>
                         </div>
                         <div className="flex flex-wrap gap-2 lg:hidden">
-                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && <button type="button" onClick={imprimir} disabled={preparando} className={btnSecundario}>{preparando ? 'Preparando…' : 'Imprimir / PDF'}</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </div>
                         <EnCabeceraSolo>
-                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && <button type="button" onClick={imprimir} disabled={preparando} className={btnSecundario}>{preparando ? 'Preparando…' : 'Imprimir / PDF'}</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </EnCabeceraSolo>
                     </div>
@@ -511,6 +528,17 @@ export function AperturaReclamaciones() {
                             <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a] print:hidden">La conformidad queda registrada con tu usuario y la fecha del día al guardar.</p>
                         </section>
                     </div>
+
+                    {/* Solo al imprimir: cada foto o página de PDF adjunta, en su propia hoja */}
+                    {hojas.map(h => (
+                        <figure key={h.clave} data-hoja className="hidden break-before-page break-inside-avoid print:block">
+                            <figcaption className="mb-3 border-b border-[#e4e4e7] pb-2 text-xs">
+                                <span className="block font-semibold">{h.titulo}</span>
+                                <span className="block text-[#71717a]">{[ficha.numero, h.nombre, h.pagina].filter(Boolean).join(' · ')}</span>
+                            </figcaption>
+                            <img src={h.src} alt={h.nombre} className="mx-auto max-h-[225mm] max-w-full object-contain" />
+                        </figure>
+                    ))}
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">

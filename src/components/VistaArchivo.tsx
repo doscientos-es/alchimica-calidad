@@ -1,21 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { supabase } from '../lib/auth'
-import { BUCKET_RECLAMACIONES, nombreVisible, type Archivo } from '../lib/anexos'
+import { enlace, extension, nombreVisible, tipoVista, type Archivo } from '../lib/anexos'
 
 const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
-const extension = (nombre: string) => (nombre.includes('.') ? nombre.split('.').pop()!.toLowerCase() : '')
-const tipoVista = (nombre: string) => {
-    const ext = extension(nombre)
-    if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg'].includes(ext)) return 'imagen'
-    return ext === 'pdf' ? 'pdf' : null
-}
-
-/** Enlace temporal a un archivo ya subido (el bucket es privado). */
-async function enlace(a: Archivo, segundos: number, descarga = false) {
-    const { data } = await supabase!.storage.from(BUCKET_RECLAMACIONES)
-        .createSignedUrl(a.ruta, segundos, descarga ? { download: nombreVisible(a.nombre) } : undefined)
-    return data?.signedUrl ?? ''
-}
 
 type Props = {
     /** Archivo ya subido, o uno recién elegido que aún no se ha guardado */
