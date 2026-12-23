@@ -46,7 +46,7 @@ export function AsistenteProveedores() {
     const [errores, setErrores] = useState<Record<string, string>>({})
     const [params, setParams] = useSearchParams()
     const idUrl = params.get('id')
-    const tab = params.get('tab') === 'valoracion' ? 'valoracion' : 'proveedores'
+    const tab = params.get('tab') === 'proveedores' ? 'proveedores' : 'valoracion'
     // Ficha de proveedor abierta (?proveedor=…; «nuevo» para crear uno)
     const provUrl = params.get('proveedor')
     const [proveedores, setProveedores] = useState<Proveedor[] | null>(null)
@@ -83,7 +83,7 @@ export function AsistenteProveedores() {
 
     const nueva = async () => {
         setError(''); setAviso(''); setErrores({})
-        setParams({ tab: 'valoracion' })
+        setParams({})
         setFicha(fichaVacia(await siguienteNumero('evaluaciones_proveedor', 'numero_entrada', 'ENT')))
     }
 
@@ -91,8 +91,8 @@ export function AsistenteProveedores() {
         if (!supabase) return
         setError(''); setAviso('')
         const { data, error } = await supabase.from('evaluaciones_proveedor').select('*').eq('id', id).single()
-        if (error || !data) { setError(mensajeError(error)); setParams({ tab: 'valoracion' }); return }
-        if (params.get('id') !== id) setParams(provUrl ? { proveedor: provUrl, id } : { tab: 'valoracion', id })
+        if (error || !data) { setError(mensajeError(error)); setParams({}); return }
+        if (params.get('id') !== id) setParams(provUrl ? { tab: 'proveedores', proveedor: provUrl, id } : { id })
         setErrores({})
         const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
         setFicha({
@@ -131,8 +131,8 @@ export function AsistenteProveedores() {
         if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
     }
     // Una recepción abierta desde la ficha de un proveedor vuelve a esa ficha
-    const volver = () => { setFicha(null); setError(''); setAviso(''); setParams(provUrl ? { proveedor: provUrl } : { tab: 'valoracion' }) }
-    const irAProveedores = () => { setError(''); setAviso(''); setParams({}) }
+    const volver = () => { setFicha(null); setError(''); setAviso(''); setParams(provUrl ? { tab: 'proveedores', proveedor: provUrl } : {}) }
+    const irAProveedores = () => { setError(''); setAviso(''); setParams({ tab: 'proveedores' }) }
 
     // Identificador de la ficha en la barra superior
     const verFicha = !!ficha && (ficha.id === null ? tab === 'valoracion' && !idUrl : ficha.id === idUrl)
@@ -190,7 +190,7 @@ export function AsistenteProveedores() {
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     // Botón de la cabecera según la pestaña
     const botonNuevo = (
-        <button type="button" onClick={tab === 'proveedores' ? () => { setError(''); setAviso(''); setParams({ proveedor: 'nuevo' }) } : nueva} className={btnPrimario}>
+        <button type="button" onClick={tab === 'proveedores' ? () => { setError(''); setAviso(''); setParams({ tab: 'proveedores', proveedor: 'nuevo' }) } : nueva} className={btnPrimario}>
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             {tab === 'proveedores' ? 'Nuevo proveedor' : 'Nueva recepción'}
         </button>
@@ -214,14 +214,14 @@ export function AsistenteProveedores() {
             ) : !ficha || !verFicha ? (
                 <>
                     <nav className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-[#e9e9ec] p-1 sm:mb-8 sm:flex sm:gap-2 sm:rounded-none sm:border-b sm:border-[#e4e4e7] sm:bg-transparent sm:p-0 print:hidden">
-                        <button type="button" className={pestaña(tab === 'proveedores')} onClick={() => setParams({})}>Proveedores</button>
-                        <button type="button" className={pestaña(tab === 'valoracion')} onClick={() => setParams({ tab: 'valoracion' })}>Valoración</button>
+                        <button type="button" className={pestaña(tab === 'valoracion')} onClick={() => setParams({})}>Valoración</button>
+                        <button type="button" className={pestaña(tab === 'proveedores')} onClick={() => setParams({ tab: 'proveedores' })}>Proveedores</button>
                     </nav>
                     {/* ---------- LISTADO ---------- */}
                     <h1 className="sr-only">Proveedores</h1>
                     <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">{botonNuevo}</div>
                     <EnCabeceraSolo>{botonNuevo}</EnCabeceraSolo>
-                    {tab === 'proveedores' ? <ListaProveedores proveedores={proveedores} onAbrir={id => setParams({ proveedor: id })} /> : (
+                    {tab === 'proveedores' ? <ListaProveedores proveedores={proveedores} onAbrir={id => setParams({ tab: 'proveedores', proveedor: id })} /> : (
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de recepciones</h2>

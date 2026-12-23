@@ -13,8 +13,8 @@ const seccionesCalidad = [
     { tab: 'historial', texto: 'Historial' },
 ]
 const seccionesProveedores = [
-    { tab: '', texto: 'Proveedores' },
-    { tab: 'valoracion', texto: 'Valoración' },
+    { tab: '', texto: 'Valoración' },
+    { tab: 'proveedores', texto: 'Proveedores' },
 ]
 
 /** Enlace del menú con sus secciones debajo, que solo se abren y se cierran con la flecha. */
@@ -90,15 +90,17 @@ function App() {
     const qs = new URLSearchParams(search)
     const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos', historial: 'Historial' }
     const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? '']
-        : pathname === '/proveedores' && qs.get('tab') === 'valoracion' ? 'Valoración' : undefined
+        : pathname === '/proveedores' && qs.get('tab') !== 'proveedores' ? 'Valoración' : undefined
     const ficha = pathname === '/admin' ? (qs.get('nuevo') === '1' ? 'Nuevo trabajador' : qs.get('editar') ? 'Editar trabajador' : null)
         : pathname !== '/control-calidad' ? null
         : qs.get('tab') === 'historial' ? null
         : qs.get('producto') ? (qs.get('producto') === 'nuevo' ? 'Nuevo producto' : 'Editar producto')
             : qs.get('lote') ? (qs.get('lote') === 'nuevo' ? 'Nuevo lote' : 'Ficha del lote') : null
+    // En la pestaña Proveedores, el título lleva a esa misma lista
+    const inicio = pathname === '/proveedores' && qs.get('tab') === 'proveedores' ? pathname + '?tab=proveedores' : pathname
     const migas: { texto: string; a: string; onClick?: () => void }[] = fichaAbierta
-        ? [{ texto: titulo, a: pathname, onClick: fichaAbierta.volver }, { texto: fichaAbierta.id, a: pathname + '#ficha' }]
-        : [{ texto: titulo, a: pathname }, ...(subtitulo ? [{ texto: subtitulo, a: pathname + (qs.get('tab') ? '?tab=' + qs.get('tab') : '') }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
+        ? [{ texto: titulo, a: inicio, onClick: fichaAbierta.volver }, { texto: fichaAbierta.id, a: pathname + '#ficha' }]
+        : [{ texto: titulo, a: inicio }, ...(subtitulo ? [{ texto: subtitulo, a: pathname + (qs.get('tab') ? '?tab=' + qs.get('tab') : '') }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
 
     if (sesion === undefined) {
         return <div className="flex min-h-screen items-center justify-center bg-[#f4f4f5] text-sm text-[#71717a]">Cargando…</div>

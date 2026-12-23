@@ -196,7 +196,7 @@ export function Panel() {
                                 </span>
                                 <svg className="size-4 text-[#d4d4d8] transition group-hover:translate-x-1 group-hover:text-[#e1251b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
                             </Link>
-                            <Link to="/proveedores?tab=valoracion" className="group flex items-center gap-4 px-5 py-3 transition hover:bg-[#fafafa]">
+                            <Link to="/proveedores" className="group flex items-center gap-4 px-5 py-3 transition hover:bg-[#fafafa]">
                                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[#111111]"><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg></span>
                                 <span className="min-w-0 flex-1">
                                     <span className="block text-[13px] font-semibold">Proveedores</span>
