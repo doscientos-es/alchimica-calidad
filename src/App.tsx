@@ -122,19 +122,21 @@ function App() {
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
                     </NavLink>
-                    <EnlaceDesplegable ruta="/control-calidad" nombre="Control de Calidad" secciones={seccionesCalidad}
-                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>} />
 
-                    <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Formularios</p>
-                    <NavLink to="/reclamaciones" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
-                        Reclamaciones
-                    </NavLink>
+                    {/* En el orden del trabajo: llega el material, se ensaya el lote, lo que sale mal y las reclamaciones */}
+                    <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Flujo de trabajo</p>
+                    <div className="pt-1" />
                     <EnlaceDesplegable ruta="/proveedores" nombre="Proveedores" secciones={seccionesProveedores}
                         icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>} />
+                    <EnlaceDesplegable ruta="/control-calidad" nombre="Control de Calidad" secciones={seccionesCalidad}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>} />
                     <NavLink to="/no-conformidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
                         No conformidad
+                    </NavLink>
+                    <NavLink to="/reclamaciones" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
+                        Reclamaciones
                     </NavLink>
 
                     {perfil?.rol === 'admin' && (
@@ -227,21 +229,21 @@ function App() {
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
                     </NavLink>
-                    <NavLink to="/control-calidad" className={({ isActive }) => claseTab(isActive)}>
-                        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
-                        Calidad
-                    </NavLink>
-                    <NavLink to="/reclamaciones" className={({ isActive }) => claseTab(isActive)}>
-                        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
-                        Reclam.
-                    </NavLink>
                     <NavLink to="/proveedores" className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>
                         Proveed.
                     </NavLink>
+                    <NavLink to="/control-calidad" className={({ isActive }) => claseTab(isActive)}>
+                        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
+                        Calidad
+                    </NavLink>
                     <NavLink to="/no-conformidad" className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
                         No conf.
+                    </NavLink>
+                    <NavLink to="/reclamaciones" className={({ isActive }) => claseTab(isActive)}>
+                        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
+                        Reclam.
                     </NavLink>
                 </nav>
             </div>
