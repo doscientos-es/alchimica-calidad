@@ -253,6 +253,12 @@ export function ControlCalidad() {
         )
     }
 
+    /** Abre un lote desde el Resumen y baja hasta el apartado que toca rellenar. */
+    const abrirLoteEn = (id: string | null, apartado?: 'ensayos' | 'liberacion') => {
+        openBatch(id)
+        if (apartado) setTimeout(() => document.getElementById('lote-' + apartado)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+    }
+
     // «Nuevo lote» desde la cabecera de la app: /control-calidad?nuevo=lote
     // (Se sincroniza con la URL, que cambia aunque la página ya esté abierta)
     useEffect(() => {
@@ -471,7 +477,7 @@ export function ControlCalidad() {
                     <ResumenCalidad
                         lotes={db.batches.map(b => ({ id: b.id, numero: b.number, producto: product(b.productId)?.name ?? 'Producto eliminado', fecha: b.date, estado: batchStatus(b), decision: b.decision || 'Pendiente' }))}
                         productos={db.products.map(p => ({ id: p.id, nombre: p.name, codigo: p.code, ensayos: p.tests.length }))}
-                        onLote={id => openBatch(id)} onProducto={id => openProduct(id)} onIr={setTab} />
+                        onLote={abrirLoteEn} onProducto={id => openProduct(id)} onIr={setTab} onExportar={exportCSV} />
                 )}
 
                 {/* ---------- PRODUCTOS ---------- */}
@@ -730,7 +736,7 @@ export function ControlCalidad() {
                                     <TextField label="Técnico de laboratorio" placeholder="Nombre del técnico" value={batchDraft.operator} onChange={setBatchField('operator')} />
                                 </div>
 
-                                <h3 className="mt-7 mb-4 text-[13px] font-semibold">Resultados de ensayos</h3>
+                                <h3 id="lote-ensayos" className="scroll-mt-24 mt-7 mb-4 text-[13px] font-semibold">Resultados de ensayos</h3>
                                 {/* Móvil: un bloque por parámetro */}
                                 <div className="space-y-3 sm:hidden">
                                     {(batchProduct?.tests ?? []).length ? batchProduct!.tests.map(t => {
@@ -801,7 +807,7 @@ export function ControlCalidad() {
                                 </div>
                                 <p className="mt-4 text-xs text-[#71717a]">Si el ensayo inicial es no conforme, se habilita su repetición. Se conservan ambos resultados. Una repetición conforme exige revisión y justificación antes de liberar el lote.</p>
 
-                                <h3 className="mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
+                                <h3 id="lote-liberacion" className="scroll-mt-24 mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
                                 {(() => {
                                     const ncsLote = db?.ncs.filter(n => n.loteId === batchDraft.id) ?? []
                                     if (ncsLote.length) return (
