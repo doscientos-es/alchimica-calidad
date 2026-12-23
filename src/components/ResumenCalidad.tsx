@@ -8,31 +8,32 @@ type ProductoResumen = { id: string; nombre: string; codigo: string; ensayos: nu
 const resultados = [
     { estado: 'Conforme', color: '#2f9e5b' },
     { estado: 'Revisión necesaria', color: '#3b82f6' },
-    { estado: 'Incompleto', color: '#f0a92e' },
+    { estado: 'Incompleto', color: '#e0a33a' },
     { estado: 'No conforme', color: '#e1251b' },
     { estado: 'Sin producto', color: '#a1a1aa' },
 ]
 
 // Pocas filas a propósito: en una pantalla de 1920×1080 el resumen cabe sin desplazarse
 const MAX_FILAS = 3
-const caja = 'rounded-xl border border-[#e4e4e7] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
-const flecha = <svg className="size-4 shrink-0 text-[#d4d4d8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+// Mismo aspecto que el Panel: caja, franja de título y enlaces
+const caja = 'rounded-md border border-[#e4e4e7] bg-white'
+const franja = 'flex items-center gap-3 border-b border-[#e4e4e7] px-5 py-3'
+const enlace = 'shrink-0 cursor-pointer whitespace-nowrap text-[13px] font-medium text-[#e1251b] hover:underline'
+const flecha = <svg className="size-4 shrink-0 text-[#d4d4d8] transition group-hover:translate-x-1 group-hover:text-[#e1251b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
 
-function Cifra({ titulo, valor, color, icono, pie, onPress }: { titulo: string; valor: number; color: string; icono: ReactNode; pie: string; onPress?: () => void }) {
+function Cifra({ titulo, valor, icono, pie, onPress }: { titulo: string; valor: number; icono: ReactNode; pie: string; onPress?: () => void }) {
     return (
         <div className={caja + ' p-4 sm:p-5'}>
-            <div className="flex items-center justify-between gap-2">
-                <p className="text-sm leading-tight font-medium text-[#71717a]">{titulo}</p>
-                <span className={'flex size-10 shrink-0 items-center justify-center rounded-lg max-sm:hidden ' + color}>
-                    <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icono}</svg>
+            <div className="flex items-start justify-between gap-2">
+                <p className="text-[13px] font-medium text-[#71717a]">{titulo}</p>
+                <span className="hidden rounded-md bg-[#f4f4f5] p-2 text-[#111111] sm:block">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icono}</svg>
                 </span>
             </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-                <span className="text-4xl leading-none font-semibold tabular-nums">{valor}</span>
-                {onPress
-                    ? <button type="button" onClick={onPress} aria-label={'Ver ' + titulo.toLowerCase()} className="cursor-pointer text-sm font-medium text-[#111111] underline-offset-2 transition hover:text-[#e1251b] hover:underline">{pie} →</button>
-                    : <span className="text-sm text-[#71717a]">{pie}</span>}
-            </div>
+            <p className="mt-2 text-2xl leading-none font-semibold sm:mt-4">{valor}</p>
+            {onPress
+                ? <button type="button" onClick={onPress} className="mt-2 block cursor-pointer text-xs font-medium text-[#e1251b] hover:underline">{pie}</button>
+                : <p className="mt-2 text-xs text-[#71717a]">{pie}</p>}
         </div>
     )
 }
@@ -42,36 +43,31 @@ function Paso({ numero, nombre, detalle, avisos = 0, icono, onPress, disabled }:
     return (
         <li>
             <button type="button" onClick={onPress} disabled={disabled}
-                className="group flex h-full w-full cursor-pointer items-center gap-3 rounded-lg border border-[#e4e4e7] bg-[#fafafa] p-3 text-left transition hover:border-[#e1251b] hover:bg-white hover:shadow-sm disabled:pointer-events-none disabled:opacity-50">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#111111] text-white transition group-hover:bg-[#e1251b] lg:max-xl:hidden">
-                    <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icono}</svg>
+                className="group flex h-full w-full cursor-pointer items-center gap-3 px-5 py-4 text-left transition hover:bg-[#fafafa] disabled:pointer-events-none disabled:opacity-50 lg:max-xl:px-3">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#f4f4f5] text-[#111111] lg:max-xl:hidden">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icono}</svg>
                 </span>
                 <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-semibold">{numero}. {nombre}</span>
-                    <span className="block truncate text-[13px] text-[#71717a]">{detalle}</span>
+                    <span className="block truncate text-[13px] font-semibold">{numero}. {nombre}</span>
+                    <span className="block truncate text-xs text-[#71717a]">{detalle}</span>
                 </span>
-                {avisos > 0 && <span className="shrink-0 rounded-full bg-[#fdf3e1] px-1.5 py-0.5 text-xs font-semibold text-[#8a4b0f] tabular-nums">{avisos}</span>}
+                {avisos > 0 && <span className="shrink-0 rounded-full bg-[#fdf3e1] px-2 py-0.5 text-xs font-medium text-[#8a4b0f] tabular-nums">{avisos}</span>}
             </button>
         </li>
     )
 }
 
 /** Lista corta de cosas por hacer; si no hay ninguna, lo dice. */
-function Pendientes({ titulo, detalle, total, vacio, onVerTodos, children }: { titulo: string; detalle: string; total: number; vacio: string; onVerTodos: () => void; children: ReactNode }) {
+function Pendientes({ titulo, total, vacio, onVerTodos, children }: { titulo: string; total: number; vacio: string; onVerTodos: () => void; children: ReactNode }) {
     return (
         <section className={caja + ' flex flex-col overflow-hidden'}>
-            <div className="flex items-start justify-between gap-3 border-b border-[#f4f4f5] px-4 py-3.5 sm:px-5">
-                <div className="min-w-0">
-                    <h2 className="text-[15px] font-semibold">{titulo}</h2>
-                    <p className="mt-0.5 truncate text-[13px] text-[#71717a]" title={detalle}>{detalle}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                    {total > MAX_FILAS && <button type="button" onClick={onVerTodos} className="cursor-pointer text-[13px] font-medium text-[#111111] underline-offset-2 transition hover:text-[#e1251b] hover:underline">Ver lista →</button>}
-                    <span className={'rounded-full px-2.5 py-0.5 text-[13px] font-semibold tabular-nums ' + (total ? 'bg-[#fdf3e1] text-[#8a4b0f]' : 'bg-[#e8f5ec] text-[#166534]')}>{total}</span>
-                </div>
+            <div className={franja}>
+                <h2 className="text-[13px] font-semibold">{titulo}</h2>
+                <span className={'rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ' + (total ? 'bg-[#fdf3e1] text-[#8a4b0f]' : 'bg-[#e8f5ec] text-[#166534]')}>{total}</span>
+                <button type="button" onClick={onVerTodos} className={enlace + ' ml-auto'}>Ver todos</button>
             </div>
             {total ? <ul className="divide-y divide-[#f4f4f5]">{children}</ul> : (
-                <p className="flex flex-1 items-center justify-center gap-2 px-4 py-8 text-sm text-[#71717a]">
+                <p className="flex flex-1 items-center justify-center gap-2 px-4 py-8 text-[13px] text-[#71717a]">
                     <svg className="size-4 shrink-0 text-[#2f9e5b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
                     {vacio}
                 </p>
@@ -80,7 +76,7 @@ function Pendientes({ titulo, detalle, total, vacio, onVerTodos, children }: { t
     )
 }
 
-const fila = 'flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[#fafafa] sm:px-5'
+const fila = 'group flex w-full cursor-pointer items-center gap-4 px-5 py-3 text-left transition hover:bg-[#fafafa]'
 
 /** Pestaña Resumen de Control de Calidad: cifras, resultado de los lotes y lo que queda por hacer. */
 export function ResumenCalidad({ lotes, productos, onLote, onProducto, onIr, onExportar }: {
@@ -103,46 +99,46 @@ export function ResumenCalidad({ lotes, productos, onLote, onProducto, onIr, onE
     const sinEspecificar = productos.filter(p => !p.ensayos)
 
     return (
-        <div className="space-y-4 lg:space-y-5">
-            <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
-                <Cifra titulo="Productos" valor={productos.length} color="bg-[#f4f4f5] text-[#111111]" pie="Ver" onPress={() => onIr('productos')}
+        <div className="space-y-4 sm:space-y-6">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+                <Cifra titulo="Productos" valor={productos.length} pie="Ver productos" onPress={() => onIr('productos')}
                     icono={<><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" /></>} />
-                <Cifra titulo="Lotes registrados" valor={total} color="bg-[#f4f4f5] text-[#111111]" pie="Ver" onPress={() => onIr('lotes')}
+                <Cifra titulo="Lotes registrados" valor={total} pie="Ver lotes" onPress={() => onIr('lotes')}
                     icono={<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />} />
-                <Cifra titulo="Lotes conformes" valor={cuantos('Conforme')} color="bg-[#e8f5ec] text-[#166534]" pie={pct(cuantos('Conforme')) + ' %'}
+                <Cifra titulo="Lotes conformes" valor={cuantos('Conforme')} pie={pct(cuantos('Conforme')) + '% de los lotes'}
                     icono={<path d="m5 12 5 5L20 7" />} />
-                <Cifra titulo="Lotes no conformes" valor={cuantos('No conforme')} color="bg-[#fde9e8] text-[#b4231a]" pie={pct(cuantos('No conforme')) + ' %'}
+                <Cifra titulo="Lotes no conformes" valor={cuantos('No conforme')} pie={pct(cuantos('No conforme')) + '% de los lotes'}
                     icono={<path d="M18 6 6 18M6 6l12 12" />} />
             </div>
 
-            <section className={caja + ' p-4 sm:px-5'}>
-                <h2 className="text-[15px] font-semibold">Resultado de los ensayos</h2>
+            <section className={caja}>
+                <div className={franja}><h2 className="text-[13px] font-semibold">Resultado de los ensayos</h2></div>
                 {total ? (
-                    <>
-                        <div className="mt-3 flex h-4 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+                    <div className="p-5">
+                        <div className="flex h-2.5 overflow-hidden rounded-full bg-[#f4f4f5]" aria-hidden="true">
                             {partes.map(p => <div key={p.estado} style={{ flexGrow: p.n, background: p.color }} />)}
                         </div>
-                        <ul className="mt-3 flex flex-wrap gap-x-8 gap-y-2">
+                        <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
                             {partes.map(p => (
-                                <li key={p.estado} className="flex items-center gap-2 text-[15px]">
-                                    <span className="size-3 shrink-0 rounded-full" style={{ background: p.color }} aria-hidden="true" />
-                                    <span className="text-[#52525b]">{p.estado}</span>
-                                    <strong className="font-semibold tabular-nums">{p.n}</strong>
+                                <li key={p.estado} className="flex items-center gap-2">
+                                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.color }} aria-hidden="true" />
+                                    <span className="text-[#71717a]">{p.estado}</span>
+                                    <span className="font-semibold tabular-nums">{p.n} <span className="font-normal text-[#71717a]">· {pct(p.n)}%</span></span>
                                 </li>
                             ))}
                         </ul>
-                    </>
-                ) : <p className="mt-3 text-sm text-[#71717a]">Todavía no hay lotes registrados.</p>}
+                    </div>
+                ) : <p className="p-5 text-[13px] text-[#71717a]">Todavía no hay lotes registrados.</p>}
             </section>
 
-            <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
-                <Pendientes titulo="Lotes por decidir" detalle="Falta aprobarlos, rechazarlos o bloquearlos" total={sinDecidir.length} vacio="No queda ningún lote por decidir." onVerTodos={() => onIr('lotes')}>
+            <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
+                <Pendientes titulo="Lotes por decidir" total={sinDecidir.length} vacio="No queda ningún lote por decidir." onVerTodos={() => onIr('lotes')}>
                     {sinDecidir.slice(0, MAX_FILAS).map(l => (
                         <li key={l.id}>
                             <button type="button" onClick={() => onLote(l.id)} className={fila}>
                                 <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-[15px] font-semibold">{l.numero}</span>
-                                    <span className="block truncate text-[13px] text-[#71717a]">{l.producto} · {fechaCorta(l.fecha)}</span>
+                                    <span className="block truncate text-[13px] font-semibold">{l.numero}</span>
+                                    <span className="block truncate text-xs text-[#71717a]">{l.producto} · {fechaCorta(l.fecha)}</span>
                                 </span>
                                 <span className={claseEstado(l.estado)}>{l.estado}</span>
                                 {flecha}
@@ -150,13 +146,13 @@ export function ResumenCalidad({ lotes, productos, onLote, onProducto, onIr, onE
                         </li>
                     ))}
                 </Pendientes>
-                <Pendientes titulo="Productos sin especificaciones" detalle="Sin ellas, sus lotes no se pueden evaluar" total={sinEspecificar.length} vacio="Todos los productos tienen especificaciones." onVerTodos={() => onIr('productos')}>
+                <Pendientes titulo="Productos sin especificaciones" total={sinEspecificar.length} vacio="Todos los productos tienen especificaciones." onVerTodos={() => onIr('productos')}>
                     {sinEspecificar.slice(0, MAX_FILAS).map(p => (
                         <li key={p.id}>
                             <button type="button" onClick={() => onProducto(p.id)} className={fila}>
                                 <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-[15px] font-semibold">{p.nombre}</span>
-                                    <span className="block truncate text-[13px] text-[#71717a]">{p.codigo || 'Sin código'}</span>
+                                    <span className="block truncate text-[13px] font-semibold">{p.nombre}</span>
+                                    <span className="block truncate text-xs text-[#71717a]">{p.codigo || 'Sin código'}</span>
                                 </span>
                                 {flecha}
                             </button>
@@ -165,19 +161,19 @@ export function ResumenCalidad({ lotes, productos, onLote, onProducto, onIr, onE
                 </Pendientes>
             </div>
 
-            <section className={caja + ' p-4 sm:px-5'}>
-                <h2 className="text-[15px] font-semibold">Flujo de trabajo</h2>
-                <ol className="mt-3 grid gap-3 lg:grid-cols-5">
+            <section className={caja + ' overflow-hidden'}>
+                <div className={franja}><h2 className="text-[13px] font-semibold">Flujo de trabajo</h2></div>
+                <ol className="grid divide-[#f4f4f5] max-lg:divide-y lg:grid-cols-5 lg:divide-x">
                     <Paso numero={1} nombre="Producto" detalle="Crear uno nuevo" onPress={() => onProducto(null)} icono={<path d="M12 5v14M5 12h14" />} />
                     <Paso numero={2} nombre="Lote" detalle="Registrar un lote" onPress={() => onLote(null)} disabled={!productos.length} icono={<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />} />
-                    <Paso numero={3} nombre="Ensayos" detalle={sinEnsayos.length ? 'Completar resultados' : 'Todo completo'} avisos={sinEnsayos.length}
+                    <Paso numero={3} nombre="Ensayos" detalle={sinEnsayos.length ? 'Rellenar' : 'Todo completo'} avisos={sinEnsayos.length}
                         onPress={() => sinEnsayos.length ? onLote(sinEnsayos[0].id, 'ensayos') : onIr('lotes')}
                         icono={<path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3M7 15h10" />} />
                     <Paso numero={4} nombre="Liberación" detalle={porDecidir ? 'Revisar y decidir' : 'Todo decidido'} avisos={sinDecidir.length}
                         onPress={() => porDecidir ? onLote(porDecidir.id, 'liberacion') : onIr('lotes')} icono={<path d="m5 12 5 5L20 7" />} />
                     <Paso numero={5} nombre="Informe" detalle="Descargar Excel" onPress={onExportar} disabled={!total} icono={<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />} />
                 </ol>
-                <p className="mt-3 text-[13px] text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
+                <p className="border-t border-[#f4f4f5] px-5 py-3 text-xs text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
             </section>
         </div>
     )
