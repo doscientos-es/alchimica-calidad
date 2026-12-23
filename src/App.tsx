@@ -96,8 +96,8 @@ function App() {
         : qs.get('tab') === 'historial' ? null
         : qs.get('producto') ? (qs.get('producto') === 'nuevo' ? 'Nuevo producto' : 'Editar producto')
             : qs.get('lote') ? (qs.get('lote') === 'nuevo' ? 'Nuevo lote' : 'Ficha del lote') : null
-    // En la pestaña Proveedores, el título lleva a esa misma lista
-    const inicio = pathname === '/proveedores' && qs.get('tab') === 'proveedores' ? pathname + '?tab=proveedores' : pathname
+    // El título «Proveedores» lleva siempre a la lista de proveedores
+    const inicio = pathname === '/proveedores' ? pathname + '?tab=proveedores' : pathname
     const migas: { texto: string; a: string; onClick?: () => void }[] = fichaAbierta
         ? [{ texto: titulo, a: inicio, onClick: fichaAbierta.volver }, { texto: fichaAbierta.id, a: pathname + '#ficha' }]
         : [{ texto: titulo, a: inicio }, ...(subtitulo ? [{ texto: subtitulo, a: pathname + (qs.get('tab') ? '?tab=' + qs.get('tab') : '') }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
