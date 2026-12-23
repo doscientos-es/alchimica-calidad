@@ -302,8 +302,15 @@ export function ControlCalidad() {
             })
             return
         }
-        if (db.batches.some(x => x.number.toLowerCase() === number.toLowerCase() && x.productId === batchDraft.productId && x.id !== batchDraft.id)) {
-            setError('Ya existe ese número de lote para el producto.')
+        // El número de lote no se repite, tampoco en otro producto. Los repetidos de antes se pueden
+        // seguir editando mientras no cambien de número ni pasen a un producto que ya lo tiene
+        const guardado = db.batches.find(x => x.id === batchDraft.id)
+        const mismoNumero = guardado?.number.trim().toLowerCase() === number.toLowerCase()
+        const repetido = db.batches.find(x => x.id !== batchDraft.id && x.number.trim().toLowerCase() === number.toLowerCase()
+            && (!mismoNumero || x.productId === batchDraft.productId))
+        if (repetido) {
+            setError(`Ya existe el lote ${repetido.number}, del producto ${product(repetido.productId)?.name ?? 'sin producto'}. El número de lote no se puede repetir.`)
+            setErrorCampo({ numero: 'Este número de lote ya existe.' })
             return
         }
         const status = batchStatus(batchDraft)
