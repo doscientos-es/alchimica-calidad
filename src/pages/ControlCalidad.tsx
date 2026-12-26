@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
+import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
 import { claseEstado, fechaCorta, hoy, mensajeError, vacioANull, type ContextoApp } from '../lib/datos'
 import { Segmentado } from '../components/Segmentado'
 import { HistorialCalidad } from '../components/HistorialCalidad'
+import { ResumenCalidad } from '../components/ResumenCalidad'
 
 type Test = { id: string; name: string; unit: string; min: string; max: string; method: string }
 type Product = { id: string; name: string; code: string; family: string; version: string; tests: Test[] }
@@ -33,6 +34,8 @@ type Tab = 'inicio' | 'productos' | 'lotes' | 'historial'
 type Borrado = { tipo: 'producto' | 'lote'; id: string; nombre: string } | null
 
 const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+/** Para buscar sin tener en cuenta mayúsculas ni acentos. */
+const simple = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
 const numeroONull = (v: string) => (v.trim() === '' ? null : Number(v))
 
 /** Lee de Supabase productos, especificaciones, lotes y resultados, y los junta en una estructura cómoda. */
@@ -94,8 +97,10 @@ export function ControlCalidad() {
     const [error, setError] = useState('')
     const [aviso, setAviso] = useState('')
     // Errores junto al campo (borde rojo + mensaje)
-    const [errorCampo, setErrorCampo] = useState<{ nombre?: string; numero?: string }>({})
+    const [errorCampo, setErrorCampo] = useState<{ nombre?: string; numero?: string; producto?: string }>({})
     const [guardando, setGuardando] = useState(false)
+    // Lo que se está escribiendo en el buscador de producto del lote (null = se ve el producto elegido)
+    const [textoProducto, setTextoProducto] = useState<string | null>(null)
     const [borrado, setBorrado] = useState<Borrado>(null)
     const [confirmarSpecs, setConfirmarSpecs] = useState(false)
 
@@ -237,14 +242,21 @@ export function ControlCalidad() {
         const old = id ? datos.batches.find(x => x.id === id) : undefined
         setParams({ tab: 'lotes', lote: old?.id ?? 'nuevo' }, { replace: params.has('lote') })
         setEditBatch(id ?? 'new')
+        setTextoProducto(null)
         setBatchDraft(
             old
                 ? structuredClone(old)
                 : {
-                    id: '', productId: datos.products[0].id, number: '', date: hoy(), manufacturer: '',
+                    id: '', productId: '', number: '', date: hoy(), manufacturer: '',
                     operator: '', results: {}, rechecks: {}, decision: 'Pendiente', reviewer: '', reviewDate: '', notes: '',
                 },
         )
+    }
+
+    /** Abre un lote desde el Resumen y baja hasta el apartado que toca rellenar. */
+    const abrirLoteEn = (id: string | null, apartado?: 'ensayos' | 'liberacion') => {
+        openBatch(id)
+        if (apartado) setTimeout(() => document.getElementById('lote-' + apartado)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
     }
 
     // «Nuevo lote» desde la cabecera de la app: /control-calidad?nuevo=lote
@@ -282,9 +294,23 @@ export function ControlCalidad() {
         if (!supabase || !batchDraft || !db) return
         limpiarMensajes()
         const number = batchDraft.number.trim()
-        if (!number) { setError('Revisa los campos marcados.'); setErrorCampo({ numero: 'Introduce el número de lote.' }); return }
-        if (db.batches.some(x => x.number.toLowerCase() === number.toLowerCase() && x.productId === batchDraft.productId && x.id !== batchDraft.id)) {
-            setError('Ya existe ese número de lote para el producto.')
+        if (!number || !batchDraft.productId) {
+            setError('Revisa los campos marcados.')
+            setErrorCampo({
+                producto: batchDraft.productId ? undefined : 'Elige un producto de la lista.',
+                numero: number ? undefined : 'Introduce el número de lote.',
+            })
+            return
+        }
+        // El número de lote no se repite, tampoco en otro producto. Los repetidos de antes se pueden
+        // seguir editando mientras no cambien de número ni pasen a un producto que ya lo tiene
+        const guardado = db.batches.find(x => x.id === batchDraft.id)
+        const mismoNumero = guardado?.number.trim().toLowerCase() === number.toLowerCase()
+        const repetido = db.batches.find(x => x.id !== batchDraft.id && x.number.trim().toLowerCase() === number.toLowerCase()
+            && (!mismoNumero || x.productId === batchDraft.productId))
+        if (repetido) {
+            setError(`Ya existe el lote ${repetido.number}, del producto ${product(repetido.productId)?.name ?? 'sin producto'}. El número de lote no se puede repetir.`)
+            setErrorCampo({ numero: 'Este número de lote ya existe.' })
             return
         }
         const status = batchStatus(batchDraft)
@@ -401,12 +427,10 @@ export function ControlCalidad() {
     }
 
     // ---------- datos para pintar ----------
-    const counts: Record<string, number> = {}
-    db?.batches.forEach(b => {
-        const s = batchStatus(b)
-        counts[s] = (counts[s] || 0) + 1
-    })
     const batchProduct = batchDraft ? product(batchDraft.productId) : undefined
+    const buscado = simple(textoProducto ?? '')
+    // Con el producto ya elegido se ven todos, para poder cambiarlo; se filtra al escribir otra cosa
+    const productosVisibles = (db?.products ?? []).filter(p => !buscado || buscado === simple(batchProduct?.name ?? '') || simple(p.name).includes(buscado))
     const savedBatch = db?.batches.find(x => x.id === batchDraft?.id)
     const btnPrimario = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50 print:hidden'
     const btnSecundario = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111] print:hidden'
@@ -457,63 +481,10 @@ export function ControlCalidad() {
 
                 {/* ---------- RESUMEN ---------- */}
                 {db && tab === 'inicio' && (
-                    <section>
-                        <div className="grid grid-cols-2 gap-3 sm:hidden">
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#1111111a', color: '#111111' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" /></svg></span>
-                                    <span className="leading-tight">Productos</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{db.products.length}</strong>
-                            </div>
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#52525b1a', color: '#52525b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg></span>
-                                    <span className="leading-tight">Lotes registrados</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{db.batches.length}</strong>
-                            </div>
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#2f9e5b1a', color: '#2f9e5b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg></span>
-                                    <span className="leading-tight">Lotes conformes</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{counts['Conforme'] || 0}</strong>
-                            </div>
-                            <div className="rounded-lg border border-[#e4e4e7] bg-white p-4">
-                                <div className="flex items-center gap-2 text-[12px] font-medium text-[#71717a]">
-                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: '#e1251b1a', color: '#e1251b' }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg></span>
-                                    <span className="leading-tight">Lotes no conformes</span>
-                                </div>
-                                <strong className="mt-3 block text-[28px] leading-none font-semibold text-[#111111] tabular-nums">{counts['No conforme'] || 0}</strong>
-                            </div>
-                        </div>
-                        <div className="mt-4 rounded-lg border border-[#e4e4e7] bg-white p-4 sm:hidden">
-                            <h2 className="text-[13px] font-semibold">Flujo de trabajo</h2>
-                            <ol className="mt-4 space-y-3">
-                                {["Crear el producto y sus especificaciones","Registrar el lote","Introducir los ensayos","Revisar y decidir la liberación","Imprimir o exportar el informe"].map((p, i) => (
-                                    <li key={p} className="flex items-center gap-3">
-                                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#111111] text-xs font-semibold text-white">{i + 1}</span>
-                                        <span className="text-[13px] leading-snug">{p}</span>
-                                    </li>
-                                ))}
-                            </ol>
-                            <p className="mt-5 rounded-md bg-[#fafafa] p-3 text-xs leading-relaxed text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
-                        </div>
-
-                        {/* Escritorio: diseño original */}
-                        <div className="hidden grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5 sm:grid">
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Productos<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{db.products.length}</strong></div>
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes registrados<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{db.batches.length}</strong></div>
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes conformes<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{counts['Conforme'] || 0}</strong></div>
-                            <div className="rounded-md border border-[#e4e4e7] bg-white p-5 text-[13px] font-medium text-[#71717a]">Lotes no conformes<strong className="mt-2 block text-2xl font-semibold text-[#111111]">{counts['No conforme'] || 0}</strong></div>
-                        </div>
-                        <div className={'mt-6 hidden sm:block ' + tarjeta}>
-                            <h2 className="mb-4 text-[13px] font-semibold">Flujo de trabajo</h2>
-                            <p className="text-[13px]">1. Crear producto y sus especificaciones. &nbsp; 2. Registrar lote. &nbsp; 3. Introducir ensayos. &nbsp; 4. Revisar y decidir la liberación. &nbsp; 5. Imprimir o exportar el informe.</p>
-                            <p className="mt-3 text-xs text-[#71717a]">La evaluación de ensayos es automática, pero la liberación del lote requiere decisión humana y queda registrada a nombre de quien la toma. Las especificaciones deben introducirse desde fichas y procedimientos validados.</p>
-                        </div>
-                    </section>
+                    <ResumenCalidad
+                        lotes={db.batches.map(b => ({ id: b.id, numero: b.number, producto: product(b.productId)?.name ?? 'Producto eliminado', fecha: b.date, estado: batchStatus(b), decision: b.decision || 'Pendiente' }))}
+                        productos={db.products.length} sinEspecificar={db.products.filter(p => !p.tests.length).length}
+                        onLote={abrirLoteEn} onProducto={() => openProduct(null)} onIr={setTab} onExportar={exportCSV} />
                 )}
 
                 {/* ---------- PRODUCTOS ---------- */}
@@ -749,16 +720,30 @@ export function ControlCalidad() {
                             <div className={tarjeta}>
                                 <h2 className="mb-6 text-[13px] font-semibold">Datos del lote</h2>
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
-                                    <SelectField label="Producto" isDisabled={editBatch !== 'new'} description={editBatch !== 'new' ? 'No se cambia en lotes existentes (trazabilidad).' : undefined}
-                                        items={db.products} getItemKey={p => p.id} getItemLabel={p => p.name} value={batchDraft.productId}
-                                        onChange={k => k !== null && setBatchDraft(b => b && { ...b, productId: String(k), results: {}, rechecks: {} })} />
+                                    {editBatch === 'new' ? (
+                                        <AutocompleteCombobox label={<>Producto <span className="text-[#e1251b]" aria-hidden="true">*</span></>} isRequired placeholder="Buscar producto…" menuTrigger="focus" emptyState="Ningún producto coincide."
+                                            errorMessage={errorCampo.producto} isInvalid={!!errorCampo.producto}
+                                            filterMode="external" allowsEmptyCollection
+                                            items={productosVisibles} getItemKey={p => p.id} getItemLabel={p => p.name} value={batchDraft.productId || null}
+                                            inputValue={textoProducto ?? batchProduct?.name ?? ''} onInputChange={setTextoProducto}
+                                            onBlur={() => setTextoProducto(null)}
+                                            onChange={k => {
+                                                if (k === null) return
+                                                setTextoProducto(null)
+                                                if (k === batchDraft.productId) return
+                                                setErrorCampo(e => ({ ...e, producto: undefined }))
+                                                setBatchDraft(b => b && { ...b, productId: String(k), results: {}, rechecks: {} })
+                                            }} />
+                                    ) : (
+                                        <TextField label="Producto" disabled description="No se cambia en lotes existentes (trazabilidad)." value={batchProduct?.name ?? ''} />
+                                    )}
                                     <TextField label="Número de lote" placeholder="Ej.: L-26-0153" required value={batchDraft.number} errorMessage={errorCampo.numero} onChange={v => { setErrorCampo(e => ({ ...e, numero: undefined })); setBatchField('number')(v) }} />
                                     <TextField label="Fecha fabricación" type="date" value={batchDraft.date} onChange={setBatchField('date')} />
                                     <TextField label="Fabricante" placeholder="ALCHIBESA / ALCHIMICA / otro" value={batchDraft.manufacturer} onChange={setBatchField('manufacturer')} />
                                     <TextField label="Técnico de laboratorio" placeholder="Nombre del técnico" value={batchDraft.operator} onChange={setBatchField('operator')} />
                                 </div>
 
-                                <h3 className="mt-7 mb-4 text-[13px] font-semibold">Resultados de ensayos</h3>
+                                <h3 id="lote-ensayos" className="scroll-mt-24 mt-7 mb-4 text-[13px] font-semibold">Resultados de ensayos</h3>
                                 {/* Móvil: un bloque por parámetro */}
                                 <div className="space-y-3 sm:hidden">
                                     {(batchProduct?.tests ?? []).length ? batchProduct!.tests.map(t => {
@@ -791,7 +776,7 @@ export function ControlCalidad() {
                                                 )}
                                             </div>
                                         )
-                                    }) : <p className="rounded-lg border border-dashed border-[#d4d4d8] px-4 py-6 text-center text-[13px] text-[#71717a]">Este producto no tiene especificaciones. Añádelas en «Productos».</p>}
+                                    }) : <p className="rounded-lg border border-dashed border-[#d4d4d8] px-4 py-6 text-center text-[13px] text-[#71717a]">{batchProduct ? 'Este producto no tiene especificaciones. Añádelas en «Productos».' : 'Elige un producto para ver sus ensayos.'}</p>}
                                 </div>
                                 <div className="overflow-x-auto max-sm:hidden">
                                     <table className={tabla + ' min-w-[900px]'}>
@@ -822,14 +807,14 @@ export function ControlCalidad() {
                                                     </tr>
                                                 )
                                             }) : (
-                                                <tr><td colSpan={9} className="text-[#71717a]">Este producto no tiene especificaciones. Añádelas en «Productos y especificaciones».</td></tr>
+                                                <tr><td colSpan={9} className="text-[#71717a]">{batchProduct ? 'Este producto no tiene especificaciones. Añádelas en «Productos y especificaciones».' : 'Elige un producto para ver sus ensayos.'}</td></tr>
                                             )}
                                         </tbody>
                                     </table>
                                 </div>
                                 <p className="mt-4 text-xs text-[#71717a]">Si el ensayo inicial es no conforme, se habilita su repetición. Se conservan ambos resultados. Una repetición conforme exige revisión y justificación antes de liberar el lote.</p>
 
-                                <h3 className="mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
+                                <h3 id="lote-liberacion" className="scroll-mt-24 mt-7 mb-4 text-[13px] font-semibold">Revisión y liberación</h3>
                                 {(() => {
                                     const ncsLote = db?.ncs.filter(n => n.loteId === batchDraft.id) ?? []
                                     if (ncsLote.length) return (

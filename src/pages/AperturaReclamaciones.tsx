@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { AutocompleteCombobox, ConfirmDialog, Input, SearchField, SelectField, TextareaField, TextField } from '@doscientos/ui'
@@ -8,9 +9,10 @@ import { Segmentado } from '../components/Segmentado'
 import { AnexoArchivos } from '../components/AnexoArchivos'
 import { Nota } from '../components/Nota'
 import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
+import { prepararHojas, soltarHojas, type Hoja } from '../lib/impresion'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
-type Fila = { id: string; numero: string; fecha_recepcion: string | null; cliente: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
+type Fila = { id: string; numero: string; fecha_recepcion: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
 type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
 const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
 
@@ -71,7 +73,7 @@ export function AperturaReclamaciones() {
 
     const consultaLista = () => supabase!
         .from('reclamaciones')
-        .select('id, numero, fecha_recepcion, cliente, producto, motivo, estado, coste_total')
+        .select('id, numero, fecha_recepcion, producto, motivo, estado, coste_total')
         .order('created_at', { ascending: false })
 
     const cargarLista = async () => {
@@ -109,7 +111,7 @@ export function AperturaReclamaciones() {
         const adjuntos = adjuntosFicha()
         await Promise.all(ANEXOS.map(async a => {
             const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${a.clave}`, { sortBy: { column: 'name', order: 'asc' } })
-            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}` }))
+            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}`, bytes: o.metadata?.size }))
         }))
         setFicha({
             id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
@@ -129,15 +131,25 @@ export function AperturaReclamaciones() {
         if (idUrl && ficha?.id !== idUrl) Promise.resolve().then(() => abrir(idUrl))
     }, [idUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Lotes registrados en Recepción de proveedores (el más reciente primero)
+    // Lotes fabricados (Control de Calidad) y lotes recibidos (Proveedores), el más reciente primero
+    const [fabricados, setFabricados] = useState<{ id: string; numero: string; producto_id: string }[]>([])
+    const [productos, setProductos] = useState<{ id: string; nombre: string }[]>([])
     const [recepciones, setRecepciones] = useState<{ proveedor: string; lote_proveedor: string | null; materia_prima: string | null }[]>([])
     useEffect(() => {
         supabase?.from('evaluaciones_proveedor').select('proveedor, lote_proveedor, materia_prima').order('fecha_recepcion', { ascending: false })
             .then(({ data }) => setRecepciones(data ?? []))
+        supabase?.from('lotes').select('id, numero, producto_id').order('created_at', { ascending: false })
+            .then(({ data }) => setFabricados(data ?? []))
+        supabase?.from('productos').select('id, nombre').then(({ data }) => setProductos(data ?? []))
     }, [])
-    const lotes = [...new Map(recepciones
-        .filter(r => r.lote_proveedor?.trim())
-        .map(r => [r.lote_proveedor!.trim(), { id: r.lote_proveedor!.trim(), materia: r.materia_prima, proveedor: r.proveedor.trim() }])).values()]
+    // clave: el mismo número puede repetirse en dos productos o venir también de un proveedor
+    const lotes = [
+        ...fabricados.map(l => ({ clave: 'f:' + l.id, id: l.numero.trim(), materia: productos.find(p => p.id === l.producto_id)?.nombre ?? null, origen: 'Fabricado' })),
+        ...new Map(recepciones
+            .filter(r => r.lote_proveedor?.trim())
+            .map(r => [r.lote_proveedor!.trim(), { clave: 'p:' + r.lote_proveedor!.trim(), id: r.lote_proveedor!.trim(), materia: r.materia_prima, origen: 'Proveedor: ' + r.proveedor.trim() }])).values(),
+    ]
+    const loteElegido = lotes.find(l => l.id === ficha?.lote && l.materia === ficha?.producto) ?? lotes.find(l => l.id === ficha?.lote)
 
     // Al abrir se ven todas las opciones; solo se filtra cuando escribes algo distinto de lo elegido
     const filtrar = <T extends { id: string }>(lista: T[], texto: string) => {
@@ -168,6 +180,21 @@ export function AperturaReclamaciones() {
         <Nota titulo={destino} valor={ficha?.circuito[codigo]?.notas ?? ''} onChange={v => tramo(codigo, 'notas', v)} />
     )
     const importe = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : 0 }
+
+    // Imprimir: primero se preparan las fotos y los PDF adjuntos, que salen detrás de la ficha
+    const [hojas, setHojas] = useState<Hoja[]>([])
+    const [preparando, setPreparando] = useState(false)
+    const imprimir = async () => {
+        if (!ficha || preparando) return
+        setPreparando(true)
+        setError('')
+        const r = await prepararHojas(ANEXOS.map(a => ({ titulo: a.titulo, adjuntos: ficha.adjuntos[a.clave] })))
+        flushSync(() => { setPreparando(false); setHojas(r.hojas) })
+        await Promise.all([...document.querySelectorAll<HTMLImageElement>('[data-hoja] img')].map(i => i.decode().catch(() => undefined)))
+        window.addEventListener('afterprint', () => { setHojas([]); soltarHojas(r.hojas) }, { once: true })
+        if (r.fuera.length) setError(`Estos archivos no salen en la impresión, solo su nombre: ${r.fuera.join(', ')}.`)
+        window.print()
+    }
 
     const guardar = async () => {
         if (!supabase || !ficha) return
@@ -256,7 +283,7 @@ export function AperturaReclamaciones() {
     }
 
     const total = ficha ? importe(ficha.coste_producto) + importe(ficha.coste_portes) + importe(ficha.coste_personal) : 0
-    const visibles = (filas ?? []).filter(f => [f.numero, f.cliente, f.producto, f.motivo, f.estado].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
+    const visibles = (filas ?? []).filter(f => [f.numero, f.producto, f.motivo, f.estado].join(' ').toLowerCase().includes(busqueda.toLowerCase()))
     const btnPrimario = 'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#111111] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#e1251b] disabled:cursor-default disabled:opacity-50'
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     const tarjeta = 'overflow-hidden rounded-md border border-[#e4e4e7] bg-white break-inside-avoid'
@@ -284,30 +311,29 @@ export function AperturaReclamaciones() {
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
                             <h2 className="text-[13px] font-semibold">Registro de reclamaciones</h2>
-                            <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, cliente, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
+                            <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">
                             <table className="tabla-movil w-full min-w-[760px] text-left text-[13px]">
                                 <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                    <tr><th className="px-5 py-2.5">Número</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Cliente</th><th className="px-5 py-2.5">Producto</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5 text-right">Coste</th><th className="px-5 py-2.5"></th></tr>
+                                    <tr><th className="px-5 py-2.5">Número</th><th className="px-5 py-2.5">Fecha</th><th className="px-5 py-2.5">Producto</th><th className="px-5 py-2.5">Estado</th><th className="px-5 py-2.5 text-right">Coste</th><th className="px-5 py-2.5"></th></tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                     {filas === null ? (
                                         [0, 1, 2, 3].map(i => (
-                                            <tr key={i} aria-hidden="true">{[24, 16, 32, 28, 14, 16, 4].map((w, j) => <td key={j}><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
+                                            <tr key={i} aria-hidden="true">{[24, 16, 28, 14, 16, 4].map((w, j) => <td key={j}><span className="block h-3.5 animate-pulse rounded bg-[#f4f4f5]" style={{ width: w * 4 }} /></td>)}</tr>
                                         ))
                                     ) : visibles.length ? visibles.map(f => (
                                         <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
                                             <td data-m="titulo" className="font-semibold">{f.numero}</td>
                                             <td data-m="meta">{fechaCorta(f.fecha_recepcion)}</td>
-                                            <td data-m="meta">{f.cliente || '—'}</td>
                                             <td data-m="meta">{f.producto || '—'}</td>
                                             <td data-m="estado"><span className={claseEstado(f.estado)}>{f.estado}</span></td>
                                             <td data-m="meta" className="text-right font-medium tabular-nums">{euros(Number(f.coste_total))}</td>
                                             <td data-m="oculto" className="text-right text-[#71717a]" aria-hidden="true">›</td>
                                         </tr>
                                     )) : (
-                                        <tr><td colSpan={7} className="py-12! text-center">
+                                        <tr><td colSpan={6} className="py-12! text-center">
                                             {filas.length ? (
                                                 <>
                                                     <p className="font-medium">Ninguna reclamación coincide con la búsqueda.</p>
@@ -325,7 +351,7 @@ export function AperturaReclamaciones() {
                                 </tbody>
                                 {filas !== null && visibles.length > 0 && (
                                     <tfoot className="border-t border-[#e4e4e7] bg-[#fafafa] text-sm">
-                                        <tr><td data-m="titulo" colSpan={5} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td data-m="estado" className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
+                                        <tr><td data-m="titulo" colSpan={4} className="px-5 py-2.5 font-medium">Total ({visibles.length} {visibles.length === 1 ? 'reclamación' : 'reclamaciones'})</td><td data-m="estado" className="px-5 py-2.5 text-right font-semibold tabular-nums">{euros(visibles.reduce((t, f) => t + Number(f.coste_total), 0))}</td><td /></tr>
                                     </tfoot>
                                 )}
                             </table>
@@ -343,11 +369,11 @@ export function AperturaReclamaciones() {
                             </div>
                         </div>
                         <div className="flex flex-wrap gap-2 lg:hidden">
-                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && <button type="button" onClick={imprimir} disabled={preparando} className={btnSecundario}>{preparando ? 'Preparando…' : 'Imprimir / PDF'}</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </div>
                         <EnCabeceraSolo>
-                            {ficha.id && <button type="button" onClick={() => window.print()} className={btnSecundario}>Imprimir / PDF</button>}
+                            {ficha.id && <button type="button" onClick={imprimir} disabled={preparando} className={btnSecundario}>{preparando ? 'Preparando…' : 'Imprimir / PDF'}</button>}
                             {ficha.id && esAdmin && <button type="button" onClick={() => setConfirmarBorrado(true)} className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'}>Eliminar</button>}
                         </EnCabeceraSolo>
                     </div>
@@ -363,15 +389,15 @@ export function AperturaReclamaciones() {
                                 <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
                                 <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder="Buscar lote…"
                                     emptyState="Ningún lote coincide. Puedes escribir uno nuevo."
-                                    menuTrigger="focus" filterMode="external" items={filtrar(lotes, ficha.lote)} getItemKey={l => l.id} getItemLabel={l => l.id}
-                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span>{(l.materia || l.proveedor) && <span className="text-xs text-[#71717a]">{[l.materia, l.proveedor].filter(Boolean).join(' · ')}</span>}</span>}
+                                    menuTrigger="focus" filterMode="external" items={filtrar(lotes, ficha.lote)} getItemKey={l => l.clave} getItemLabel={l => l.id}
+                                    renderItem={l => <span className="flex flex-col"><span>{l.id}</span><span className="text-xs text-[#71717a]">{[l.materia, l.origen].filter(Boolean).join(' · ')}</span></span>}
                                     inputValue={ficha.lote} onInputChange={campo('lote')}
-                                    value={lotes.some(l => l.id === ficha.lote) ? ficha.lote : null}
+                                    value={loteElegido?.clave ?? null}
                                     onChange={(k, l) => {
                                         if (k === null) return
                                         // El producto se cambia si estaba vacío o lo había puesto un lote; si lo escribiste a mano, se respeta
                                         const puestoPorLote = lotes.some(x => x.materia && x.materia === ficha.producto)
-                                        campo('lote')(String(k))
+                                        campo('lote')(l?.id ?? String(k))
                                         if (l?.materia && (!ficha.producto.trim() || puestoPorLote)) campo('producto')(l.materia)
                                     }} />
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
@@ -419,7 +445,7 @@ export function AperturaReclamaciones() {
                             <div className="overflow-x-auto max-sm:hidden">
                                 <table className="w-full min-w-[760px] text-left text-[13px]">
                                     <thead className="bg-[#fafafa] text-xs font-semibold tracking-wide text-[#71717a] uppercase">
-                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th><th className="px-5 py-2.5"><span className="sr-only">Notas</span></th></tr>
+                                        <tr><th className="w-[8%] px-5 py-2.5">Cód.</th><th className="px-5 py-2.5">Tipología</th><th className="px-5 py-2.5">Destino</th><th className="w-[18%] px-5 py-2.5">Fecha envío</th><th className="w-[18%] px-5 py-2.5">Fecha resp.</th><th className="w-[9%] px-5 py-2.5 text-right">Días</th><th className="px-5 py-2.5 print:hidden"><span className="sr-only">Notas</span></th></tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                         {CIRCUITO.map(c => {
@@ -428,12 +454,21 @@ export function AperturaReclamaciones() {
                                             return (
                                                 <tr key={c.codigo}>
                                                     <td className="font-semibold">{c.codigo}</td>
-                                                    <td>{c.tipologia}</td>
+                                                    <td>
+                                                        {c.tipologia}
+                                                        {t.notas.trim() && <span className="mt-1 hidden text-xs whitespace-pre-line text-[#52525b] print:block">Nota: {t.notas}</span>}
+                                                    </td>
                                                     <td><span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-xs font-medium text-[#52525b]">{c.destino}</span></td>
-                                                    <td><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></td>
-                                                    <td><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></td>
+                                                    <td>
+                                                        <div className="print:hidden"><Input type="date" aria-label={`Fecha de envío a ${c.destino}`} value={t.fecha_envio} onChange={e => tramo(c.codigo, 'fecha_envio', e.target.value)} /></div>
+                                                        <span className="hidden print:inline">{t.fecha_envio ? fechaCorta(t.fecha_envio) : '—'}</span>
+                                                    </td>
+                                                    <td>
+                                                        <div className="print:hidden"><Input type="date" aria-label={`Fecha de respuesta de ${c.destino}`} value={t.fecha_respuesta} onChange={e => tramo(c.codigo, 'fecha_respuesta', e.target.value)} /></div>
+                                                        <span className="hidden print:inline">{t.fecha_respuesta ? fechaCorta(t.fecha_respuesta) : '—'}</span>
+                                                    </td>
                                                     <td className="text-right font-semibold tabular-nums">{dias ?? '—'}</td>
-                                                    <td className="w-10 text-right">{botonNotas(c.codigo, c.destino)}</td>
+                                                    <td className="w-10 text-right print:hidden">{botonNotas(c.codigo, c.destino)}</td>
                                                 </tr>
                                             )
                                         })}
@@ -502,6 +537,17 @@ export function AperturaReclamaciones() {
                             <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a] print:hidden">La conformidad queda registrada con tu usuario y la fecha del día al guardar.</p>
                         </section>
                     </div>
+
+                    {/* Solo al imprimir: cada foto o página de PDF adjunta, en su propia hoja */}
+                    {hojas.map(h => (
+                        <figure key={h.clave} data-hoja className="hidden break-before-page break-inside-avoid print:block">
+                            <figcaption className="mb-3 border-b border-[#e4e4e7] pb-2 text-xs">
+                                <span className="block font-semibold">{h.titulo}</span>
+                                <span className="block text-[#71717a]">{[ficha.numero, h.nombre, h.pagina].filter(Boolean).join(' · ')}</span>
+                            </figcaption>
+                            <img src={h.src} alt={h.nombre} className="mx-auto max-h-[225mm] max-w-full object-contain" />
+                        </figure>
+                    ))}
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">

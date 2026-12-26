@@ -1,9 +1,58 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { AuthSession } from '@doscientos/auth-core'
 import { auth, supabase } from './lib/auth'
 import type { FichaAbierta } from './lib/datos'
 import { MenuUsuario } from './components/MenuUsuario'
+
+/** Secciones de Control de Calidad, en el orden de sus pestañas. */
+const seccionesCalidad = [
+    { tab: '', texto: 'Resumen' },
+    { tab: 'productos', texto: 'Productos y especificaciones' },
+    { tab: 'lotes', texto: 'Lotes y ensayos' },
+    { tab: 'historial', texto: 'Historial' },
+]
+const seccionesProveedores = [
+    { tab: '', texto: 'Valoración' },
+    { tab: 'proveedores', texto: 'Proveedores' },
+]
+
+/** Enlace del menú con sus secciones debajo, que solo se abren y se cierran con la flecha. */
+function EnlaceDesplegable({ ruta, nombre, icono, secciones }: { ruta: string; nombre: string; icono: ReactNode; secciones: { tab: string; texto: string }[] }) {
+    const { pathname, search } = useLocation()
+    const [abierto, setAbierto] = useState(false)
+    const tab = new URLSearchParams(search).get('tab') ?? ''
+    const tabActiva = secciones.some(x => x.tab === tab) ? tab : ''
+    const idSecciones = 'secciones-' + ruta.slice(1)
+    return (
+        <>
+            <div className="relative mt-1">
+                <NavLink to={ruta} className={({ isActive }) => 'flex items-center gap-2.5 rounded-md py-2 pr-10 pl-3 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                    {icono}
+                    {nombre}
+                </NavLink>
+                <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto} aria-controls={idSecciones}
+                    aria-label={(abierto ? 'Ocultar' : 'Mostrar') + ' secciones de ' + nombre}
+                    className="absolute inset-y-0 right-1 my-auto flex size-7 cursor-pointer items-center justify-center rounded-md text-[#a1a1aa] transition hover:bg-[#e4e4e7] hover:text-[#111111]">
+                    <svg className={'size-4 transition-transform duration-200 ' + (abierto ? 'rotate-180' : '')} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                </button>
+            </div>
+            <div id={idSecciones} inert={!abierto} className={'grid transition-[grid-template-rows,opacity] duration-200 ease-out ' + (abierto ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0')}>
+                <div className="overflow-hidden">
+                    <div className="mt-1 ml-[19px] space-y-0.5 border-l border-[#e4e4e7] pl-2 text-[12.5px]">
+                        {secciones.map(x => {
+                            const activa = pathname === ruta && tabActiva === x.tab
+                            return (
+                                <Link key={x.tab} to={ruta + (x.tab && '?tab=' + x.tab)} aria-current={activa ? 'page' : undefined}
+                                    className={'relative block rounded-md px-2 py-[7px] whitespace-nowrap transition before:absolute before:inset-y-1.5 before:-left-[9px] before:w-0.5 before:rounded-full ' + (activa ? 'bg-[#fef2f2] font-semibold text-[#e1251b] before:bg-[#e1251b]' : 'text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#111111]')}>{x.texto}</Link>
+                            )
+                        })}
+                    </div>
+                </div>
+            </div>
+        </>
+    )
+}
 
 function App() {
     const { pathname, search } = useLocation()
@@ -37,18 +86,21 @@ function App() {
                         : pathname === '/admin' ? 'Trabajadores'
                         : 'Panel'
 
-    // Pestaña y ficha de Control de Calidad, leídas de la URL (?tab=…&lote=…)
+    // Pestaña y ficha abierta, leídas de la URL (?tab=…&lote=…)
     const qs = new URLSearchParams(search)
     const pestañas: Record<string, string> = { productos: 'Productos y especificaciones', lotes: 'Lotes y ensayos', historial: 'Historial' }
-    const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? ''] : undefined
+    const subtitulo = pathname === '/control-calidad' ? pestañas[qs.get('tab') ?? '']
+        : pathname === '/proveedores' && qs.get('tab') !== 'proveedores' ? 'Valoración' : undefined
     const ficha = pathname === '/admin' ? (qs.get('nuevo') === '1' ? 'Nuevo trabajador' : qs.get('editar') ? 'Editar trabajador' : null)
         : pathname !== '/control-calidad' ? null
         : qs.get('tab') === 'historial' ? null
         : qs.get('producto') ? (qs.get('producto') === 'nuevo' ? 'Nuevo producto' : 'Editar producto')
             : qs.get('lote') ? (qs.get('lote') === 'nuevo' ? 'Nuevo lote' : 'Ficha del lote') : null
+    // El título «Proveedores» lleva siempre a la lista de proveedores
+    const inicio = pathname === '/proveedores' ? pathname + '?tab=proveedores' : pathname
     const migas: { texto: string; a: string; onClick?: () => void }[] = fichaAbierta
-        ? [{ texto: titulo, a: pathname, onClick: fichaAbierta.volver }, { texto: fichaAbierta.id, a: pathname + '#ficha' }]
-        : [{ texto: titulo, a: pathname }, ...(subtitulo ? [{ texto: subtitulo, a: `${pathname}?tab=${qs.get('tab')}` }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
+        ? [{ texto: titulo, a: inicio, onClick: fichaAbierta.volver }, { texto: fichaAbierta.id, a: pathname + '#ficha' }]
+        : [{ texto: titulo, a: inicio }, ...(subtitulo ? [{ texto: subtitulo, a: pathname + (qs.get('tab') ? '?tab=' + qs.get('tab') : '') }] : []), ...(ficha ? [{ texto: ficha, a: pathname + search }] : [])]
 
     if (sesion === undefined) {
         return <div className="flex min-h-screen items-center justify-center bg-[#f4f4f5] text-sm text-[#71717a]">Cargando…</div>
@@ -70,20 +122,16 @@ function App() {
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
                     </NavLink>
-                    <NavLink to="/control-calidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
-                        Control de Calidad
-                    </NavLink>
+                    <EnlaceDesplegable ruta="/control-calidad" nombre="Control de Calidad" secciones={seccionesCalidad}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>} />
 
                     <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Formularios</p>
                     <NavLink to="/reclamaciones" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
                         Reclamaciones
                     </NavLink>
-                    <NavLink to="/proveedores" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>
-                        Proveedores
-                    </NavLink>
+                    <EnlaceDesplegable ruta="/proveedores" nombre="Proveedores" secciones={seccionesProveedores}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>} />
                     <NavLink to="/no-conformidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
                         No conformidad
@@ -143,10 +191,10 @@ function App() {
                             {migas.map((m, i) => {
                                 const ultima = i === migas.length - 1
                                 if (i === 0) return (
-                                    <Link key={m.a} to={m.a} onClick={m.onClick} aria-current={ultima ? 'page' : undefined} className="truncate text-lg font-semibold tracking-tight text-[#111111] transition hover:text-[#e1251b]">{m.texto}</Link>
+                                    <Link key={i} to={m.a} onClick={m.onClick} aria-current={ultima ? 'page' : undefined} className="truncate text-lg font-semibold tracking-tight text-[#111111] transition hover:text-[#e1251b]">{m.texto}</Link>
                                 )
                                 return (
-                                    <span key={m.a} className="flex items-center">
+                                    <span key={i} className="flex items-center">
                                         <span className="mx-2 text-[#d4d4d8]">/</span>
                                         <Link to={m.a} onClick={m.onClick} aria-current={ultima ? 'page' : undefined} className={ultima ? 'font-semibold text-[#111111] transition hover:text-[#e1251b]' : 'rounded transition hover:text-[#e1251b] hover:underline'}>{m.texto}</Link>
                                     </span>

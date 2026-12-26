@@ -378,12 +378,12 @@ export function InformeNoConformidad() {
                                     <tbody className="divide-y divide-[#f4f4f5] [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">
                                         {ficha.acciones.map((a, i) => (
                                             <tr key={i}>
-                                                <td><Input aria-label={`Descripción de la acción ${i + 1}`} placeholder={`Acción ${i + 1}`} value={a.descripcion} onChange={e => accion(i, 'descripcion', e.target.value)} /></td>
-                                                <td><AutocompleteCombobox aria-label={`Responsable de la acción ${i + 1}`} placeholder="Buscar usuario…" allowsCustomValue menuTrigger="focus"
+                                                <td><div className="print:hidden"><Input aria-label={`Descripción de la acción ${i + 1}`} placeholder={`Acción ${i + 1}`} value={a.descripcion} onChange={e => accion(i, 'descripcion', e.target.value)} /></div><span className="hidden print:inline">{a.descripcion || '—'}</span></td>
+                                                <td><div className="print:hidden"><AutocompleteCombobox aria-label={`Responsable de la acción ${i + 1}`} placeholder="Buscar usuario…" allowsCustomValue menuTrigger="focus"
                                                     emptyState="Ningún usuario coincide." items={opcionesUsuarios} getItemKey={o => o.id} getItemLabel={o => o.id}
                                                     inputValue={a.responsable} onInputChange={v => accion(i, 'responsable', v)}
-                                                    value={usuarios.includes(a.responsable) ? a.responsable : null} onChange={k => { if (k !== null) accion(i, 'responsable', String(k)) }} /></td>
-                                                <td><Input type="date" aria-label={`Fecha límite de la acción ${i + 1}`} value={a.fecha_limite} onChange={e => accion(i, 'fecha_limite', e.target.value)} /></td>
+                                                    value={usuarios.includes(a.responsable) ? a.responsable : null} onChange={k => { if (k !== null) accion(i, 'responsable', String(k)) }} /></div><span className="hidden print:inline">{a.responsable || '—'}</span></td>
+                                                <td><div className="print:hidden"><Input type="date" aria-label={`Fecha límite de la acción ${i + 1}`} value={a.fecha_limite} onChange={e => accion(i, 'fecha_limite', e.target.value)} /></div><span className="hidden print:inline">{a.fecha_limite ? fechaCorta(a.fecha_limite) : '—'}</span></td>
                                                 <td className="text-right">
                                                     <button type="button" aria-label={`Quitar acción ${i + 1}`} className="cursor-pointer rounded-md p-1.5 text-[#71717a] transition hover:bg-[#fde9e8] hover:text-[#e1251b] print:hidden"
                                                         onClick={() => setFicha(f => f && { ...f, acciones: f.acciones.length > 1 ? f.acciones.filter((_, j) => j !== i) : [accionVacia()] })}>
