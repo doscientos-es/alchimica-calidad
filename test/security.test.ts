@@ -100,6 +100,17 @@ describe('DEV-375: políticas reales con identidades distintas',()=>{
         await como(tecnico,async()=>expect((await db.query('select id from public.reclamaciones')).rows).toEqual([{id:rLab}]))
         await como(admin,async()=>{await db.query("update public.reclamaciones set departamento='laboratorio' where id=$1",[rLab])})
     })
+    it('el alta devuelve el ID y permite guardar circuito y adjuntos propios; rechaza otro departamento',async()=>{
+        const nueva='10000000-0000-4000-8000-000000000003'
+        await como(almacen,async()=>{
+            expect((await db.query("insert into public.reclamaciones(id,numero,departamento) values($1,'QA-NUEVA','almacen') returning id",[nueva])).rows).toEqual([{id:nueva}])
+            await db.query("insert into public.reclamacion_circuito(reclamacion_id,codigo,destino) values($1,'1.0','Almacén')",[nueva])
+            await db.query("insert into storage.objects(bucket_id,name) values('reclamaciones',$1)",[nueva+'/fotos/qa.png'])
+            await expect(db.exec("insert into public.reclamaciones(numero,departamento) values('QA-AJENA','laboratorio') returning id")).rejects.toThrow()
+        })
+        await db.query('delete from storage.objects where name=$1',[nueva+'/fotos/qa.png'])
+        await db.query('delete from public.reclamaciones where id=$1',[nueva])
+    })
     it('desactivar el perfil revoca datos, archivos y permisos efectivos',async()=>{
         await db.query('update public.profiles set activo=false where id=$1',[almacen])
         await como(almacen,async()=>{

@@ -136,7 +136,12 @@ create policy "Admin borra acciones_correctoras" on public.acciones_correctoras 
 drop policy "Admin borra acciones_correctoras" on public.acciones_correctoras;
 create policy "Editar detalle acciones_correctoras" on public.acciones_correctoras for delete to authenticated using (private.tiene_permiso('no_conformidad','editar') and exists(select 1 from public.no_conformidades nc where nc.id=no_conformidad_id));
 
-create policy "Consultar reclamaciones asignadas" on public.reclamaciones for select to authenticated using (private.puede_reclamacion(id,'consultar'));
+-- Evaluar la fila directamente permite también INSERT ... RETURNING: una
+-- función STABLE que vuelva a consultar la tabla aún no ve el alta de ese comando.
+create policy "Consultar reclamaciones asignadas" on public.reclamaciones for select to authenticated using (
+ private.tiene_permiso('reclamaciones','consultar') and
+ (departamento=private.rol_actual() or private.tiene_permiso('reclamaciones','ver_todas'))
+);
 create policy "Crear reclamacion asignada" on public.reclamaciones for insert to authenticated with check (
  private.tiene_permiso('reclamaciones','crear') and departamento is not null and
  (departamento=private.rol_actual() or private.tiene_permiso('reclamaciones','reasignar'))
