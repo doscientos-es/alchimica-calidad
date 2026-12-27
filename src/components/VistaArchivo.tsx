@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { almacenReclamaciones, enlace, extension, nombreVisible, tipoVista, type Archivo } from '../lib/anexos'
+import { almacenReclamaciones, enlace, extension, nombreVisible, tipoVista, type Archivo, type ProgresoArchivo } from '../lib/anexos'
 
 const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 
@@ -8,10 +8,11 @@ type Props = {
     archivo: Archivo | File
     onQuitar: () => void
     soloLectura?: boolean
+    progreso?: ProgresoArchivo
 }
 
 /** Miniatura de un archivo: vista previa de imágenes y PDF, que se abre en grande al pulsarla. */
-export function VistaArchivo({ archivo, onQuitar, soloLectura = false }: Props) {
+export function VistaArchivo({ archivo, onQuitar, soloLectura = false, progreso }: Props) {
     const nuevo = archivo instanceof File
     const nombre = nuevo ? archivo.name : nombreVisible(archivo.nombre)
     const bytes = nuevo ? archivo.size : archivo.bytes
@@ -95,6 +96,17 @@ export function VistaArchivo({ archivo, onQuitar, soloLectura = false }: Props) 
                     <span className="mt-0.5 block truncate text-xs text-[#71717a]">{detalle}{nuevo && <span className="text-[#a16207]"> · Sin guardar</span>}</span>
                 </span>
             </button>
+            {progreso && <div className="space-y-1.5 border-t border-[#e4e4e7] px-3 py-2 print:hidden">
+                <p role="status" className={'text-xs font-medium ' + (progreso.fase === 'error' ? 'text-[#b4231a]' : 'text-[#52525b]')}>
+                    {progreso.fase === 'pendiente' ? 'Esperando turno…'
+                        : progreso.fase === 'preparando' ? 'Preparando subida…'
+                        : progreso.fase === 'subiendo' ? (progreso.porcentaje === null ? 'Subiendo…' : `Subiendo ${progreso.porcentaje} %`)
+                        : progreso.fase === 'confirmando' ? 'Transferencia completa · Confirmando…'
+                        : progreso.fase === 'completado' ? 'Subido y confirmado' : 'Error de subida · Pendiente de reintento'}
+                </p>
+                {progreso.fase !== 'error' && <progress aria-label={`Subida de ${nombre}`} max={100}
+                    value={progreso.porcentaje ?? undefined} className="block h-2 w-full accent-[#111111]" />}
+            </div>}
             {!soloLectura && <button type="button" aria-label={`Quitar ${nombre}`} title="Quitar" onClick={onQuitar}
                 className="absolute top-2 right-2 cursor-pointer rounded-full bg-white/95 p-1.5 text-[#52525b] shadow-sm ring-1 ring-black/10 transition group-focus-within/archivo:opacity-100 group-hover/archivo:opacity-100 hover:bg-[#e1251b] hover:text-white pointer-fine:opacity-0 print:hidden">
                 <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>

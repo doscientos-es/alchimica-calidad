@@ -9,7 +9,7 @@ import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguiente
 import { Segmentado } from '../components/Segmentado'
 import { AnexoArchivos } from '../components/AnexoArchivos'
 import { Nota } from '../components/Nota'
-import { almacenReclamaciones, guardarAdjuntos, adjuntosVacios, type Adjuntos } from '../lib/anexos'
+import { almacenReclamaciones, guardarAdjuntos, adjuntosVacios, type Adjuntos, type ProgresoArchivo } from '../lib/anexos'
 import { prepararHojas, soltarHojas, type Hoja } from '../lib/impresion'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
@@ -69,6 +69,7 @@ export function AperturaReclamaciones() {
     const [busqueda, setBusqueda] = useState('')
     const [ficha, setFicha] = useState<Ficha | null>(null)
     const [guardando, setGuardando] = useState(false)
+    const [progresos, setProgresos] = useState<Map<File, ProgresoArchivo>>(new Map())
     const [error, setError] = useState('')
     const [aviso, setAviso] = useState('')
     const [confirmarBorrado, setConfirmarBorrado] = useState(false)
@@ -102,6 +103,7 @@ export function AperturaReclamaciones() {
 
     const nueva = async () => {
         if (!puede('crear')) return
+        setProgresos(new Map())
         setError(''); setAviso(''); setErrores({})
         if (idUrl) setParams({})
         setFicha({ ...fichaVacia(await siguienteNumero('reclamaciones', 'numero', 'RE')), departamento: DEPARTAMENTOS.some(d => d.id === perfil?.rol) ? perfil!.rol : '' })
@@ -186,7 +188,7 @@ export function AperturaReclamaciones() {
         setFicha(f => f && { ...f, [k]: v })
         if (errores[k]) setErrores(e => ({ ...e, [k]: '' }))
     }
-    const volver = () => { setFicha(null); setError(''); setAviso(''); setParams({}) }
+    const volver = () => { setFicha(null); setProgresos(new Map()); setError(''); setAviso(''); setParams({}) }
 
     // Identificador de la ficha en la barra superior
     const idFicha = ficha ? (ficha.id ? ficha.numero : 'Nueva') : null
@@ -232,6 +234,7 @@ export function AperturaReclamaciones() {
         }
         setErrores(e)
         if (Object.values(e).some(Boolean)) { setError('Revisa los campos marcados.'); return }
+        setProgresos(new Map(ANEXOS.flatMap(a => ficha.adjuntos[a.clave].nuevos).map(f => [f, { fase: 'pendiente', porcentaje: null }])))
         setGuardando(true)
         // Con al menos una conformidad se cierra; sin ninguna no puede quedar cerrada
         const conforme = !!(ficha.ventas_fecha || ficha.area_fecha || ficha.gerencia_fecha)
@@ -252,7 +255,7 @@ export function AperturaReclamaciones() {
         const res = ficha.id
             ? await supabase.from('reclamaciones').update(datos).eq('id', ficha.id).select('id').single()
             : await supabase.from('reclamaciones').insert(datos).select('id').single()
-        if (res.error || !res.data) { setGuardando(false); setError(mensajeError(res.error)); return }
+        if (res.error || !res.data) { setGuardando(false); setProgresos(new Map()); setError(mensajeError(res.error)); return }
         const id = res.data.id as string
         setFicha(f => f && { ...f, id })
 
@@ -264,17 +267,19 @@ export function AperturaReclamaciones() {
                 const t = ficha.circuito[c.codigo]
                 return { reclamacion_id: id, codigo: c.codigo, destino: c.destino, fecha_envio: vacioANull(t.fecha_envio), fecha_respuesta: vacioANull(t.fecha_respuesta), dias: diasEntre(t.fecha_envio, t.fecha_respuesta), notas: vacioANull(t.notas) }
             }), { onConflict: 'reclamacion_id,codigo' })
-            if (error) { setGuardando(false); setError(mensajeError(error)); return }
+            if (error) { setGuardando(false); setProgresos(new Map()); setError(mensajeError(error)); return }
         }
         if (sinDatos.length) {
             const { error } = await supabase.from('reclamacion_circuito').delete().eq('reclamacion_id', id).in('codigo', sinDatos)
-            if (error) { setGuardando(false); setError(mensajeError(error)); return }
+            if (error) { setGuardando(false); setProgresos(new Map()); setError(mensajeError(error)); return }
         }
 
         const fallos: string[] = []
         const adjuntos = { ...ficha.adjuntos }
         for (const a of ANEXOS) {
-            const r = await guardarAdjuntos(almacenReclamaciones(), id + '/' + a.clave, adjuntos[a.clave])
+            const r = await guardarAdjuntos(almacenReclamaciones(), id + '/' + a.clave, adjuntos[a.clave], (archivo, progreso) => {
+                setProgresos(actual => new Map(actual).set(archivo, progreso))
+            })
             adjuntos[a.clave] = r.adjuntos
             fallos.push(...r.fallos)
         }
@@ -516,7 +521,7 @@ export function AperturaReclamaciones() {
                                 <span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2>                            </div>
                             <div className="grid gap-4 p-5 sm:grid-cols-2">
                                 {ANEXOS.map((a, i) => (
-                                    <AnexoArchivos soloLectura={guardando || !puede(ficha.id ? 'editar' : 'crear')} key={a.clave} numero={i + 1} titulo={a.titulo.split(' · ')[1]} valor={ficha.adjuntos[a.clave]}
+                                    <AnexoArchivos progresos={progresos} soloLectura={guardando || !puede(ficha.id ? 'editar' : 'crear')} key={a.clave} numero={i + 1} titulo={a.titulo.split(' · ')[1]} valor={ficha.adjuntos[a.clave]}
                                         onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })}
                                         nota={ficha[a.campo]} onNota={campo(a.campo)} />
                                 ))}
@@ -582,9 +587,13 @@ export function AperturaReclamaciones() {
                     ))}
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
+                    {progresos.size > 0 && <p role="status" className="mt-4 text-sm text-[#52525b] print:hidden">
+                        Archivos confirmados: {[...progresos.values()].filter(p => p.fase === 'completado').length} de {progresos.size}.
+                        {[...progresos.values()].some(p => p.fase === 'error') && ' Los fallidos quedan pendientes para volver a guardar.'}
+                    </p>}
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                         <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
-                        <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
+                        <button type="button" onClick={volver} disabled={guardando} className={btnSecundario}>Cancelar</button>
                         <button type="button" onClick={guardar} disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>
                 </>

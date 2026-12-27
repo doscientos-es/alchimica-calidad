@@ -81,3 +81,79 @@ describe('Permisos de la interfaz',()=>{
     })
 })
 
+
+describe('Progreso real del adaptador Files',()=>{
+    it('mantiene confirmando al 100 % hasta recibir la respuesta del servidor',async()=>{
+        class XHR {
+            static solicitudes: XHR[]=[]
+            upload:{onprogress?: (event: {loaded:number;total:number;lengthComputable:boolean})=>void}={}
+            status=200
+            onload?:()=>void
+            onerror?:()=>void
+            onabort?:()=>void
+            url=''
+            open(_metodo:string,url:string){this.url=url}
+            setRequestHeader(){}
+            send(){XHR.solicitudes.push(this)}
+            abort(){this.onabort?.()}
+        }
+        vi.stubGlobal('XMLHttpRequest',XHR)
+        try {
+            const cliente=createClient('https://files.example.invalid','public-test-key',{
+                auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+                global:{fetch:async()=>new Response(JSON.stringify({url:'/object/upload/sign/reclamaciones/qa.pdf?token=ficticio'}),{status:200})},
+            })
+            const storage=createSupabaseFileStorage(cliente,{bucket:'reclamaciones',validation:POLITICA_ARCHIVOS})
+            const archivo=new File(['%PDF-ficticio'],'qa.pdf')
+            const fases:{fase:string;porcentaje:number|null}[]=[]
+            const pendiente=guardarAdjuntos(storage,'10000000-0000-4000-8000-000000000001/ensayos',
+                {existentes:[],nuevos:[archivo],borrar:[]},(_archivo,p)=>fases.push(p))
+            await vi.waitFor(()=>expect(XHR.solicitudes).toHaveLength(1))
+            const req=XHR.solicitudes[0]
+            expect(req.url).toContain('/object/upload/sign/')
+            req.upload.onprogress?.({loaded:40,total:100,lengthComputable:true})
+            expect(fases.at(-1)).toEqual({fase:'subiendo',porcentaje:40})
+            req.upload.onprogress?.({loaded:70,total:0,lengthComputable:false})
+            expect(fases.at(-1)).toEqual({fase:'subiendo',porcentaje:null})
+            req.upload.onprogress?.({loaded:100,total:100,lengthComputable:true})
+            expect(fases.at(-1)).toEqual({fase:'confirmando',porcentaje:100})
+            expect(fases.some(p=>p.fase==='completado')).toBe(false)
+            req.onload?.()
+            const resultado=await pendiente
+            expect(fases.at(-1)).toEqual({fase:'completado',porcentaje:100})
+            expect(resultado.fallos).toEqual([])
+            expect(resultado.adjuntos.nuevos).toEqual([])
+        } finally {vi.unstubAllGlobals()}
+    })
+    it('un fallo después del 100 % no confirma el archivo y conserva el reintento',async()=>{
+        class XHR {
+            static solicitud: XHR
+            upload:{onprogress?: (event: {loaded:number;total:number;lengthComputable:boolean})=>void}={}
+            status=500
+            onload?:()=>void
+            open(){}
+            setRequestHeader(){}
+            send(){XHR.solicitud=this}
+        }
+        vi.stubGlobal('XMLHttpRequest',XHR)
+        try{
+            const cliente=createClient('https://files.example.invalid','public-test-key',{
+                auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+                global:{fetch:async()=>new Response(JSON.stringify({url:'/object/upload/sign/reclamaciones/error.pdf?token=ficticio'}),{status:200})},
+            })
+            const storage=createSupabaseFileStorage(cliente,{bucket:'reclamaciones',validation:POLITICA_ARCHIVOS})
+            const archivo=new File(['%PDF-error'],'error.pdf')
+            const fases:{fase:string;porcentaje:number|null}[]=[]
+            const pendiente=guardarAdjuntos(storage,'10000000-0000-4000-8000-000000000001/ensayos',
+                {existentes:[],nuevos:[archivo],borrar:[]},(_archivo,p)=>fases.push(p))
+            await vi.waitFor(()=>expect(XHR.solicitud).toBeTruthy())
+            XHR.solicitud.upload.onprogress?.({loaded:100,total:100,lengthComputable:true})
+            XHR.solicitud.onload?.()
+            const resultado=await pendiente
+            expect(fases.at(-1)).toEqual({fase:'error',porcentaje:null})
+            expect(resultado.adjuntos.nuevos).toEqual([archivo])
+            expect(resultado.adjuntos.existentes).toEqual([])
+            expect(resultado.fallos).toHaveLength(1)
+        }finally{vi.unstubAllGlobals()}
+    })
+})

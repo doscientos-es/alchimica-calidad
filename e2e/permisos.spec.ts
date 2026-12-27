@@ -92,3 +92,51 @@ test('móvil: solo muestra navegación autorizada',async({page})=>{
     await expect(page.getByRole('navigation',{name:'Navegación principal'}).getByRole('link',{name:'Reclam.',exact:true})).toBeVisible()
 })
 
+
+for (const status of [200,500]) test('Files muestra progreso y confirmación del servidor: '+status,async({page})=>{
+    await fixture(page,'almacen')
+    await page.route('https://alchimica-fixture.supabase.co/storage/v1/object/upload/sign/**',route=>
+        route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({url:'/object/upload/sign/reclamaciones/qa.pdf?token=ficticio'})}))
+    await page.addInitScript(()=>{
+        class XHR {
+            upload:{onprogress?: (e:ProgressEvent)=>void}={}
+            status=0
+            onload?:()=>void
+            open(){}
+            setRequestHeader(){}
+            send(){(window as unknown as {__archivoXHR:XHR}).__archivoXHR=this}
+        }
+        window.XMLHttpRequest=XHR as unknown as typeof XMLHttpRequest
+    })
+    await page.goto('/reclamaciones?id='+claim)
+    await expect(page.getByRole('textbox',{name:/^Nº Reclamación/})).toHaveValue('QA-ALMACEN')
+    await page.locator('input[type=file]').first().setInputFiles({
+        name:'qa-progreso.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nQA sintético'),
+    })
+    await page.getByRole('button',{name:'Guardar',exact:true}).click()
+    await page.waitForFunction(()=>!!(window as unknown as {__archivoXHR?:unknown}).__archivoXHR)
+    await page.evaluate(()=>{
+        const xhr=(window as unknown as {__archivoXHR:{upload:{onprogress?:(e:ProgressEvent)=>void}}}).__archivoXHR
+        xhr.upload.onprogress?.(new ProgressEvent('progress',{loaded:37,total:100,lengthComputable:true}))
+    })
+    await expect(page.getByText('Subiendo 37 %',{exact:true})).toBeVisible()
+    await expect(page.getByRole('progressbar',{name:'Subida de qa-progreso.pdf'})).toHaveAttribute('value','37')
+    await page.evaluate(()=>{
+        const xhr=(window as unknown as {__archivoXHR:{upload:{onprogress?:(e:ProgressEvent)=>void}}}).__archivoXHR
+        xhr.upload.onprogress?.(new ProgressEvent('progress',{loaded:100,total:100,lengthComputable:true}))
+    })
+    await expect(page.getByText('Transferencia completa · Confirmando…',{exact:true})).toBeVisible()
+    await expect(page.getByText('Subido y confirmado',{exact:true})).toHaveCount(0)
+    await page.evaluate(status=>{
+        const xhr=(window as unknown as {__archivoXHR:{status:number;onload?:()=>void}}).__archivoXHR
+        xhr.status=status;xhr.onload?.()
+    },status)
+    if(status===200){
+        await expect(page.getByRole('heading',{name:'Reclamaciones de Almacén'})).toBeVisible()
+        await expect(page.getByText('Reclamación QA-ALMACEN guardada correctamente.',{exact:true})).toBeVisible()
+    }else{
+        await expect(page.getByText('Error de subida · Pendiente de reintento',{exact:true})).toBeVisible()
+        await expect(page.getByRole('button',{name:'Guardar',exact:true})).toBeEnabled()
+        await expect(page.getByText('Subido y confirmado',{exact:true})).toHaveCount(0)
+    }
+})

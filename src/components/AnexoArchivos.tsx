@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
-import { validarArchivo, type Adjuntos } from '../lib/anexos'
+import { validarArchivo, type Adjuntos, type ProgresoArchivo } from '../lib/anexos'
 import { VistaArchivo } from './VistaArchivo'
 
 
 
 type Props = {
     soloLectura?: boolean
+    progresos?: ReadonlyMap<File, ProgresoArchivo>
     titulo: string
     numero: number
     valor: Adjuntos; onChange: (a: Adjuntos) => void
@@ -13,7 +14,7 @@ type Props = {
 }
 
 /** Tarjeta de un anexo: título, nota y archivos (soltar o elegir, ver y quitar). */
-export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota, soloLectura = false }: Props) {
+export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota, soloLectura = false, progresos }: Props) {
     const input = useRef<HTMLInputElement>(null)
     const [encima, setEncima] = useState(false)
     const [aviso, setAviso] = useState('')
@@ -47,7 +48,7 @@ export function AnexoArchivos({ titulo, numero, valor, onChange, nota, onNota, s
                         <VistaArchivo key={a.ruta} archivo={a} soloLectura={soloLectura} onQuitar={() => onChange({ ...valor, borrar: [...valor.borrar, a.ruta] })} />
                     ))}
                     {valor.nuevos.map((f, i) => (
-                        <VistaArchivo key={i + f.name} archivo={f} onQuitar={() => onChange({ ...valor, nuevos: valor.nuevos.filter((_, j) => j !== i) })} />
+                        <VistaArchivo key={i + f.name} archivo={f} soloLectura={soloLectura} progreso={progresos?.get(f)} onQuitar={() => onChange({ ...valor, nuevos: valor.nuevos.filter((_, j) => j !== i) })} />
                     ))}
                     {!soloLectura && <li className={'print:hidden ' + (total ? '' : 'flex flex-1')}>
                         <button type="button" onClick={() => input.current?.click()}
