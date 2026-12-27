@@ -250,7 +250,7 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
                         Exportar
                         <svg className="size-3.5 text-[#71717a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                     </Button>
-                    <DropdownMenuContent placement="bottom end" offset={6} aria-label="Exportar el historial" className="w-72 max-w-[calc(100vw-2rem)] rounded-xl p-1.5">
+                    <DropdownMenuContent placement="bottom end" offset={6} crossOffset={0} aria-label="Exportar el historial" className="w-72 max-w-[calc(100vw-2rem)] rounded-xl p-1.5">
                         <OpcionExportar nombre="Excel" detalle="Tabla para filtrar y ordenar" color="bg-[#ecfdf3] text-[#067647]!" onPress={() => exportarExcel(visibles)}
                             icono={<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16" /></>} />
                         <OpcionExportar nombre="PDF" detalle="Documento para imprimir o enviar" color="bg-[#fde9e8] text-[#e1251b]!" onPress={exportarPdf}
@@ -266,15 +266,15 @@ export function HistorialCalidad({ lote, onQuitarLote }: {
                     inputValue={textoVisible}
                     onInputChange={v => { if (v === textoVisible) return; setTexto(v); setMostrar(POR_PAGINA); if (elegido && v !== opcionElegida?.label) { setElegido(null); soltarLote() } }}
                     value={opcionElegida ? elegido : null}
-                    onChange={k => { if (k === elegido) return; setElegido(k === null ? null : String(k)); setTexto(null); setMostrar(POR_PAGINA); soltarLote() }} />
+                    onChange={(k: string | number | null) => { if (k === elegido) return; setElegido(k === null ? null : String(k)); setTexto(null); setMostrar(POR_PAGINA); soltarLote() }} />
                 <SelectField label="Tipo" className="w-[calc(50%-0.375rem)] sm:w-36" items={OPCIONES_TIPO} getItemKey={o => o.id} getItemLabel={o => o.label}
-                    value={tipo} onChange={k => { filtro(setTipo)(k === null ? TODOS : String(k)); setElegido(null); setTexto(''); soltarLote() }} />
+                    value={tipo} onChange={(k: string | number | null) => { filtro(setTipo)(k === null ? TODOS : String(k)); setElegido(null); setTexto(''); soltarLote() }} />
                 <SelectField label="Acción" className="w-[calc(50%-0.375rem)] sm:w-32" items={OPCIONES_ACCION} getItemKey={o => o.id} getItemLabel={o => o.label}
-                    value={accion} onChange={k => filtro(setAccion)(k === null ? TODOS : String(k))} />
+                    value={accion} onChange={(k: string | number | null) => filtro(setAccion)(k === null ? TODOS : String(k))} />
                 <SelectField label="Usuario" className="w-full sm:w-40" items={[{ id: TODOS, label: 'Todos' }, ...usuarios.map(u => ({ id: u, label: u }))]} getItemKey={o => o.id} getItemLabel={o => o.label}
-                    value={usuario} onChange={k => filtro(setUsuario)(k === null ? TODOS : String(k))} />
+                    value={usuario} onChange={(k: string | number | null) => filtro(setUsuario)(k === null ? TODOS : String(k))} />
                 <SelectField label="Periodo" className="w-full sm:w-40" items={OPCIONES_PERIODO} getItemKey={o => o.id} getItemLabel={o => o.label}
-                    value={periodo} onChange={k => filtro(setPeriodo)(k === null ? TODOS : String(k))} />
+                    value={periodo} onChange={(k: string | number | null) => filtro(setPeriodo)(k === null ? TODOS : String(k))} />
                 {hayFiltros && (
                     <button type="button" onClick={limpiar} className="h-9 cursor-pointer rounded-md px-2 text-[13px] font-medium text-[#71717a] transition hover:bg-[#f4f4f5] hover:text-[#111111]">
                         Limpiar filtros

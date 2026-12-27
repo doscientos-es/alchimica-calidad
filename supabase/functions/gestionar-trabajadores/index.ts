@@ -13,7 +13,7 @@ const cors = {
 const responder = (status: number, body: Record<string, unknown>) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-const ROLES = ['admin', 'usuario']
+const ROLES = ['admin', 'usuario', 'almacen', 'laboratorio', 'tecnico', 'logistica', 'administracion']
 
 Deno.serve(async (req) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })

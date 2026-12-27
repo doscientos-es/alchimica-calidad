@@ -1,3 +1,4 @@
+import { tienePermiso } from '../lib/permisos'
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
@@ -73,8 +74,9 @@ async function leerDb(): Promise<{ db: Db; error: string }> {
 }
 
 export function ControlCalidad() {
-    const { perfil } = useOutletContext<ContextoApp>()
+    const { perfil, permisos } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
+    const puede = (accion: 'crear' | 'editar' | 'aprobar') => tienePermiso(perfil, permisos, 'calidad', accion)
 
     // Correo del usuario: responsable por defecto de la liberación
     const [miEmail, setMiEmail] = useState('')
@@ -163,6 +165,7 @@ export function ControlCalidad() {
 
     // ---------- productos ----------
     const openProduct = (id: string | null, datos: Db | null = db) => {
+        if (!id && !puede('crear')) return
         limpiarMensajes()
         const old = id ? datos?.products.find(p => p.id === id) : undefined
         setParams({ tab: 'productos', producto: old?.id ?? 'nuevo' }, { replace: params.has('producto') })
@@ -202,6 +205,7 @@ export function ControlCalidad() {
     }
 
     const guardarProducto = async () => {
+        if (!puede(editProduct === 'new' ? 'crear' : 'editar')) return
         setConfirmarSpecs(false)
         const tests = validarProducto()
         if (!supabase || !tests || !productDraft) return
@@ -233,6 +237,7 @@ export function ControlCalidad() {
 
     // ---------- lotes ----------
     const openBatch = (id: string | null, datos: Db | null = db) => {
+        if (!id && !puede('crear')) return
         limpiarMensajes()
         if (!datos?.products.length) {
             setError('Primero crea un producto con sus especificaciones.')
@@ -291,6 +296,7 @@ export function ControlCalidad() {
         : { ...b, decision: d, reviewer: b.reviewer || miEmail, reviewDate: b.reviewDate || hoy() }))
 
     const guardarLote = async () => {
+        if (!puede(editBatch === 'new' ? 'crear' : 'editar')) return
         if (!supabase || !batchDraft || !db) return
         limpiarMensajes()
         const number = batchDraft.number.trim()
@@ -495,7 +501,7 @@ export function ControlCalidad() {
                             <div className="sm:hidden">
                                 <div className="flex items-center justify-between gap-2">
                                     <p className="text-[13px] text-[#71717a]">{db.products.length} {db.products.length === 1 ? 'producto' : 'productos'}</p>
-                                    <button type="button" onClick={() => openProduct(null)} className="flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#111111] px-4 text-[13px] font-semibold text-white">{mas}Nuevo producto</button>
+                                    <button type="button" disabled={!puede('crear')} onClick={() => openProduct(null)} className="flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#111111] px-4 text-[13px] font-semibold text-white">{mas}Nuevo producto</button>
                                 </div>
                                 {db.products.length ? (
                                     <ul className="mt-4 divide-y divide-[#f4f4f5] overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
@@ -518,7 +524,7 @@ export function ControlCalidad() {
                         {!fichaProducto && <div className={'max-sm:hidden ' + tarjeta}>
                             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                                 <h2 className="text-[13px] font-semibold">Catálogo de productos</h2>
-                                <button type="button" className={btnPrimario} onClick={() => openProduct(null)}>{mas}Nuevo producto</button>
+                                <button type="button" className={btnPrimario} disabled={!puede('crear')} onClick={() => openProduct(null)}>{mas}Nuevo producto</button>
                             </div>
                             <div className="overflow-x-auto">
                                 <table className={tabla}>
@@ -552,7 +558,7 @@ export function ControlCalidad() {
                         </div>}
 
                         {editProduct && productDraft && (
-                            <div className={tarjeta}>
+                            <div className={tarjeta}><fieldset className="min-w-0" disabled={!puede(editProduct === 'new' ? 'crear' : 'editar')}>
                                 <h2 className="mb-6 text-[13px] font-semibold">Datos del producto</h2>
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
                                     <TextField label="Nombre del producto" placeholder="Ej.: Poliurea 2K proyectable" required value={productDraft.name} errorMessage={errorCampo.nombre} onChange={v => { setErrorCampo(e => ({ ...e, nombre: undefined })); setProductDraft({ ...productDraft, name: v }) }} />
@@ -612,6 +618,7 @@ export function ControlCalidad() {
                                     </table>
                                 </div>
                                 <button type="button" className={btnSecundario + ' mt-4 max-sm:w-full max-sm:border-dashed max-sm:py-2.5'} onClick={() => setProductDraft({ ...productDraft, tests: [...productDraft.tests, { id: '', name: '', unit: '', min: '', max: '', method: '' }] })}>{mas}Añadir parámetro</button>
+                                </fieldset>
                                 <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 -mx-5 -mb-5 mt-6 flex flex-wrap items-center gap-3 rounded-b-md border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                                     <p className="mr-auto max-sm:hidden text-xs text-[#71717a]">Solo es obligatorio el nombre del producto.</p>
                                     {esAdmin && editProduct && editProduct !== 'new' && (
@@ -622,7 +629,7 @@ export function ControlCalidad() {
                                         }}>Eliminar</button>
                                     )}
                                     <button type="button" className={btnSecundario} onClick={closeProduct}>Cancelar</button>
-                                    <button type="button" className={btnPrimario} disabled={guardando} onClick={intentarGuardarProducto}>{guardando ? 'Guardando…' : <>Guardar<span className="max-sm:hidden"> producto</span></>}</button>
+                                    <button type="button" className={btnPrimario} disabled={guardando || !puede(editProduct === 'new' ? 'crear' : 'editar')} onClick={intentarGuardarProducto}>{guardando ? 'Guardando…' : <>Guardar<span className="max-sm:hidden"> producto</span></>}</button>
                                 </div>
                             </div>
                         )}
@@ -640,7 +647,7 @@ export function ControlCalidad() {
                                     <button type="button" onClick={exportCSV} disabled={!db.batches.length} aria-label="Exportar ensayos para Excel (CSV)" className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#e4e4e7] bg-white text-[#111111] disabled:opacity-40">
                                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                                     </button>
-                                    <button type="button" onClick={() => openBatch(null)} aria-label="Nuevo lote" className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#111111] text-white">
+                                    <button type="button" disabled={!puede('crear')} onClick={() => openBatch(null)} aria-label="Nuevo lote" className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#111111] text-white">
                                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                                     </button>
                                 </div>
@@ -683,7 +690,7 @@ export function ControlCalidad() {
                             <div className="mb-6 flex flex-wrap items-center gap-3">
                                 <h2 className="mr-auto text-[13px] font-semibold">Registro de lotes</h2>
                                 <SearchField aria-label="Buscar lote" placeholder="Buscar lote o producto…" value={search} onChange={setSearch} className="w-full sm:w-72" />
-                                <button type="button" className={btnPrimario} onClick={() => openBatch(null)}>{mas}Nuevo lote</button>
+                                <button type="button" className={btnPrimario} disabled={!puede('crear')} onClick={() => openBatch(null)}>{mas}Nuevo lote</button>
                                 <button type="button" onClick={exportCSV} disabled={!db.batches.length} title="Exportar ensayos para Excel (CSV)" aria-label="Exportar ensayos para Excel (CSV)" className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#e4e4e7] bg-white text-[#111111] transition hover:border-[#111111] disabled:cursor-not-allowed disabled:opacity-40">
                                     <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                                 </button>
@@ -717,7 +724,7 @@ export function ControlCalidad() {
                         </div>}
 
                         {editBatch && batchDraft && (
-                            <div className={tarjeta}>
+                            <div className={tarjeta}><fieldset className="min-w-0" disabled={!puede(editBatch === 'new' ? 'crear' : 'editar')}>
                                 <h2 className="mb-6 text-[13px] font-semibold">Datos del lote</h2>
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
                                     {editBatch === 'new' ? (
@@ -727,7 +734,7 @@ export function ControlCalidad() {
                                             items={productosVisibles} getItemKey={p => p.id} getItemLabel={p => p.name} value={batchDraft.productId || null}
                                             inputValue={textoProducto ?? batchProduct?.name ?? ''} onInputChange={setTextoProducto}
                                             onBlur={() => setTextoProducto(null)}
-                                            onChange={k => {
+                                            onChange={(k: string | number | null) => {
                                                 if (k === null) return
                                                 setTextoProducto(null)
                                                 if (k === batchDraft.productId) return
@@ -829,21 +836,22 @@ export function ControlCalidad() {
                                     return null
                                 })()}
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
-                                    <div className="sm:hidden"><Segmentado label="Decisión" opciones={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d, label: d }))} valor={batchDraft.decision} onChange={cambiarDecision} /></div>
-                                    <SelectField className="max-sm:hidden" label="Decisión" items={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d }))} getItemKey={d => d.id} getItemLabel={d => d.id}
-                                        value={batchDraft.decision} onChange={k => k !== null && cambiarDecision(String(k))} />
-                                    <TextField label="Responsable" disabled={batchDraft.decision === 'Pendiente'} placeholder={batchDraft.decision === 'Pendiente' ? 'Sin decisión todavía' : miEmail}
+                                    <div className="sm:hidden"><Segmentado deshabilitado={!puede('aprobar')} label="Decisión" opciones={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d, label: d }))} valor={batchDraft.decision} onChange={cambiarDecision} /></div>
+                                    <SelectField isDisabled={!puede('aprobar')} className="max-sm:hidden" label="Decisión" items={['Pendiente', 'Aprobado', 'Rechazado', 'Bloqueado'].map(d => ({ id: d }))} getItemKey={d => d.id} getItemLabel={d => d.id}
+                                        value={batchDraft.decision} onChange={(k: string | number | null) => k !== null && cambiarDecision(String(k))} />
+                                    <TextField label="Responsable" disabled={!puede('aprobar') || batchDraft.decision === 'Pendiente'} placeholder={batchDraft.decision === 'Pendiente' ? 'Sin decisión todavía' : miEmail}
                                         description={batchDraft.decision === 'Pendiente' ? undefined : 'Si lo dejas vacío, se pone tu correo.'} value={batchDraft.reviewer} onChange={setBatchField('reviewer')} />
-                                    <TextField label="Fecha" type="date" disabled={batchDraft.decision === 'Pendiente'}
+                                    <TextField label="Fecha" type="date" disabled={!puede('aprobar') || batchDraft.decision === 'Pendiente'}
                                         description={batchDraft.decision === 'Pendiente' ? undefined : 'Si la dejas vacía, se pone la de hoy.'} value={batchDraft.reviewDate} onChange={setBatchField('reviewDate')} />
                                     <TextareaField label="Observaciones / incidencias / acciones correctivas" placeholder="Justificación de la decisión, incidencias o acciones tomadas…" className="col-span-full" rows={3} value={batchDraft.notes} onChange={setBatchField('notes')} />
                                 </div>
+                                </fieldset>
                                 <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 -mx-5 -mb-5 mt-6 flex flex-wrap items-center gap-3 rounded-b-md border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                                     {editBatch !== 'new' && <button type="button" className={btnSecundario} onClick={printBatch}>Imprimir ficha</button>}
                                     {editBatch !== 'new' && esAdmin && <button type="button" className={btnSecundario + ' text-[#e1251b] hover:border-[#e1251b]'} onClick={() => setBorrado({ tipo: 'lote', id: batchDraft.id, nombre: batchDraft.number })}>Eliminar lote</button>}
                                     <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Obligatorios: producto y número de lote.</p>
                                     <button type="button" className={btnSecundario} onClick={closeBatch}>Cancelar</button>
-                                    <button type="button" className={btnPrimario} disabled={guardando} onClick={guardarLote}>{guardando ? 'Guardando…' : 'Guardar lote'}</button>
+                                    <button type="button" className={btnPrimario} disabled={guardando || !puede(editBatch === 'new' ? 'crear' : 'editar')} onClick={guardarLote}>{guardando ? 'Guardando…' : 'Guardar lote'}</button>
                                 </div>
                             </div>
                         )}

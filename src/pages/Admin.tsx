@@ -1,3 +1,4 @@
+import { ROLES, nombreRol } from '../lib/permisos'
 import { useEffect, useState, type FormEvent } from 'react'
 import Toast from '../components/Toast'
 import { ConfirmDialog, SearchField, SelectField, TextField } from '@doscientos/ui'
@@ -56,8 +57,8 @@ export function Admin() {
         auth.getSession().then(async s => {
             if (!s) return
             setYoId(s.user.id)
-            const { data } = await sb.from('profiles').select('rol').eq('id', s.user.id).maybeSingle()
-            const admin = data?.rol === 'admin'
+            const { data } = await sb.from('profiles').select('rol, activo').eq('id', s.user.id).maybeSingle()
+            const admin = data?.rol === 'admin' && data.activo
             setEsAdmin(admin)
             if (!admin) { setCargando(false); return }
             const { data: lista, error } = await sb
@@ -157,15 +158,15 @@ export function Admin() {
                         <TextField label="Nombre completo" placeholder="Ej.: Marta Puig Soler" value={nuevo.nombre} onChange={v => setNuevo({ ...nuevo, nombre: v })} />
                         <TextField label="Email" type="email" required placeholder="nombre@alchibesa.com" autoComplete="off" value={nuevo.email} onChange={v => setNuevo({ ...nuevo, email: v })} />
                         <TextField label={editarId ? 'Nueva contraseña' : 'Contraseña inicial'} type="password" required={!editarId} minLength={8} autoComplete="new-password" placeholder={editarId ? 'Déjala vacía para no cambiarla' : 'Mínimo 8 caracteres'} description={editarId ? 'Solo si quieres cambiarla. Mínimo 8 caracteres.' : 'La persona podrá cambiarla después.'} value={nuevo.password} onChange={v => setNuevo({ ...nuevo, password: v })} />
-                        <div className="sm:hidden"><Segmentado label="Rol" opciones={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} valor={nuevo.rol} onChange={k => setNuevo({ ...nuevo, rol: k })} deshabilitado={editandoMe} descripcion={editandoMe ? 'No puedes cambiar tu propio rol.' : undefined} /></div>
-                        <SelectField className="max-sm:hidden" label="Rol" items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                        <div className="sm:hidden"><Segmentado label="Rol" opciones={[...ROLES]} valor={nuevo.rol} onChange={(k: string) => setNuevo({ ...nuevo, rol: k })} deshabilitado={editandoMe} descripcion={editandoMe ? 'No puedes cambiar tu propio rol.' : undefined} /></div>
+                        <SelectField className="max-sm:hidden" label="Rol" items={[...ROLES]} getItemKey={i => i.id} getItemLabel={i => i.label}
                             isDisabled={editandoMe} description={editandoMe ? 'No puedes cambiar tu propio rol.' : undefined}
-                            value={nuevo.rol} onChange={k => k !== null && setNuevo({ ...nuevo, rol: String(k) })} />
+                            value={nuevo.rol} onChange={(k: string | number | null) => k !== null && setNuevo({ ...nuevo, rol: String(k) })} />
                         {editarId && (<>
-                            <div className="sm:hidden"><Segmentado label="Acceso" opciones={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} valor={nuevo.activo ? 'si' : 'no'} onChange={k => setNuevo({ ...nuevo, activo: k === 'si' })} deshabilitado={editandoMe} descripcion={editandoMe ? 'No puedes desactivarte a ti mismo.' : 'Desactivado: no puede entrar en la aplicación.'} /></div>
+                            <div className="sm:hidden"><Segmentado label="Acceso" opciones={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} valor={nuevo.activo ? 'si' : 'no'} onChange={(k: string | number | null) => setNuevo({ ...nuevo, activo: k === 'si' })} deshabilitado={editandoMe} descripcion={editandoMe ? 'No puedes desactivarte a ti mismo.' : 'Desactivado: no puede entrar en la aplicación.'} /></div>
                             <SelectField className="max-sm:hidden" label="Acceso" items={[{ id: 'si', label: 'Activo' }, { id: 'no', label: 'Desactivado' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
                                 isDisabled={editandoMe} description={editandoMe ? 'No puedes desactivarte a ti mismo.' : 'Desactivado: no puede entrar en la aplicación.'}
-                                value={nuevo.activo ? 'si' : 'no'} onChange={k => k !== null && setNuevo({ ...nuevo, activo: k === 'si' })} />
+                                value={nuevo.activo ? 'si' : 'no'} onChange={(k: string | number | null) => k !== null && setNuevo({ ...nuevo, activo: k === 'si' })} />
                         </>)}
                     </div>
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur">
@@ -213,7 +214,7 @@ export function Admin() {
                                                 <span className="block truncate text-[15px] font-semibold">{nombre}{t.id === yoId && <span className="ml-1.5 text-xs font-normal text-[#71717a]">(tú)</span>}</span>
                                                 {t.nombre && <span className="block truncate text-xs text-[#71717a]">{t.email}</span>}
                                                 <span className="mt-1.5 flex items-center gap-1.5">
-                                                    <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (t.rol === 'admin' ? 'bg-[#111111] text-white' : 'bg-[#f4f4f5] text-[#52525b]')}>{t.rol === 'admin' ? 'Admin' : 'Usuario'}</span>
+                                                    <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (t.rol === 'admin' ? 'bg-[#111111] text-white' : 'bg-[#f4f4f5] text-[#52525b]')}>{nombreRol(t.rol)}</span>
                                                     <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (t.activo ? 'bg-[#e8f5ec] text-[#166534]' : 'bg-[#f4f4f5] text-[#71717a]')}>{t.activo ? 'Activo' : 'Desactivado'}</span>
                                                 </span>
                                             </span>
@@ -268,8 +269,8 @@ export function Admin() {
                                         </td>
                                         <td data-m="meta" className="px-5 py-2.5">
                                             <SelectField aria-label={`Rol de ${nombre}`} className="w-32" isDisabled={soyYo}
-                                                items={[{ id: 'usuario', label: 'Usuario' }, { id: 'admin', label: 'Admin' }]} getItemKey={i => i.id} getItemLabel={i => i.label}
-                                                value={t.rol} onChange={k => k !== null && k !== t.rol && cambiar(t, { rol: String(k) })} />
+                                                items={[...ROLES]} getItemKey={i => i.id} getItemLabel={i => i.label}
+                                                value={t.rol} onChange={(k: string | number | null) => k !== null && k !== t.rol && cambiar(t, { rol: String(k) })} />
                                         </td>
                                         <td data-m="estado" className="px-5 py-2.5">
                                             <button

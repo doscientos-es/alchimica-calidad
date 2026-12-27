@@ -1,3 +1,4 @@
+import { tienePermiso } from '../lib/permisos'
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
@@ -34,8 +35,9 @@ const fichaVacia = (numero = ''): Ficha => ({
 })
 
 export function AsistenteProveedores() {
-    const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
+    const { perfil, permisos, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
+    const puede = (accion: 'crear' | 'editar' | 'aprobar') => tienePermiso(perfil, permisos, 'proveedores', accion)
     const [filas, setFilas] = useState<Fila[] | null>(null)
     const [busqueda, setBusqueda] = useState('')
     const [ficha, setFicha] = useState<Ficha | null>(null)
@@ -82,6 +84,7 @@ export function AsistenteProveedores() {
     }, [])
 
     const nueva = async () => {
+        if (!puede('crear')) return
         setError(''); setAviso(''); setErrores({})
         setParams({})
         setFicha(fichaVacia(await siguienteNumero('evaluaciones_proveedor', 'numero_entrada', 'ENT')))
@@ -146,7 +149,7 @@ export function AsistenteProveedores() {
     }, [idFicha]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const guardar = async () => {
-        if (!supabase || !ficha) return
+        if (!supabase || !ficha || !puede(ficha.id ? 'editar' : 'crear')) return
         setError(''); setAviso('')
         const e: Record<string, string> = {}
         if (!ficha.numero_entrada.trim()) e.numero_entrada = 'Indica el número de registro de entrada.'
@@ -190,7 +193,7 @@ export function AsistenteProveedores() {
     const btnSecundario = 'inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#e4e4e7] bg-white px-3 py-1.5 text-[13px] font-medium text-[#111111] transition hover:border-[#111111]'
     // Botón de la cabecera según la pestaña
     const botonNuevo = (
-        <button type="button" onClick={tab === 'proveedores' ? () => { setError(''); setAviso(''); setParams({ tab: 'proveedores', proveedor: 'nuevo' }) } : nueva} className={btnPrimario}>
+        <button type="button" disabled={!puede('crear')} onClick={tab === 'proveedores' ? () => { setError(''); setAviso(''); setParams({ tab: 'proveedores', proveedor: 'nuevo' }) } : nueva} className={btnPrimario}>
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             {tab === 'proveedores' ? 'Nuevo proveedor' : 'Nueva recepción'}
         </button>
@@ -258,7 +261,7 @@ export function AsistenteProveedores() {
                                                 <>
                                                     <p className="font-medium">Aún no hay recepciones.</p>
                                                     <p className="mt-1 text-xs text-[#71717a]">Las recepciones aparecen aquí cuando se registran.</p>
-                                                    <button type="button" onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva recepción</button>
+                                                    <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva recepción</button>
                                                 </>
                                             )}
                                         </td></tr>
@@ -291,7 +294,7 @@ export function AsistenteProveedores() {
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Recepción y evaluación de proveedor {ficha.numero_entrada}</h1>
                     
 
-                    <div className="mt-6 space-y-6">
+                    <fieldset disabled={!puede(ficha.id ? 'editar' : 'crear')} className="mt-6 min-w-0 space-y-6">
                         {/* 1 */}
                         <section className={tarjeta}>
                             <div className={cabecera}><span className={numero}>1</span><h2 className="text-[13px] font-semibold">Datos del suministro y albarán</h2></div>
@@ -313,7 +316,7 @@ export function AsistenteProveedores() {
                                         </span>
                                     )}
                                     inputValue={ficha.proveedor} onInputChange={v => { if (v !== ficha.proveedor) campo('proveedor')(v) }}
-                                    value={nombres.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={k => { if (k === null) return; if (k === NUEVO) { (document.activeElement as HTMLElement | null)?.blur() } campo('proveedor')(k === NUEVO ? textoProv : String(k)) }}
+                                    value={nombres.some(c => c.id === ficha.proveedor) ? ficha.proveedor : null} onChange={(k: string | number | null) => { if (k === null) return; if (k === NUEVO) { (document.activeElement as HTMLElement | null)?.blur() } campo('proveedor')(k === NUEVO ? textoProv : String(k)) }}
                                     description={textoProv ? (provExiste
                                         ? <span className="inline-flex items-center gap-1 text-[#166534]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Proveedor existente</span>
                                         : <span className="inline-flex items-center gap-1 text-[#e1251b]"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Nuevo proveedor</span>)
@@ -374,7 +377,7 @@ export function AsistenteProveedores() {
                                                 <td className="text-[#71717a]">{c.definicion}</td>
                                                 <td>
                                                     <SelectField aria-label={`Puntuación de ${c.nombre}`} items={PUNTOS} getItemKey={i => i.id} getItemLabel={i => i.label}
-                                                        value={String(ficha[c.clave])} onChange={k => k !== null && setFicha(f => f && { ...f, [c.clave]: Number(k) })} />
+                                                        value={String(ficha[c.clave])} onChange={(k: string | number | null) => k !== null && setFicha(f => f && { ...f, [c.clave]: Number(k) })} />
                                                 </td>
                                             </tr>
                                         ))}
@@ -415,13 +418,13 @@ export function AsistenteProveedores() {
                                 {ficha.created_at && <p className="text-xs text-[#71717a]">Evaluación registrada el {fechaCorta(ficha.created_at)}.</p>}
                             </div>
                         </section>
-                    </div>
+                    </fieldset>
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                         <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
-                        <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                        <button type="button" onClick={guardar} disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>
                 </>
             )}

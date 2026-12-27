@@ -1,3 +1,4 @@
+import { SECCIONES, tienePermiso, nombreRol, type Accion, type Seccion, type Perfil, type Permiso } from './lib/permisos'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { AuthSession } from '@doscientos/auth-core'
@@ -70,12 +71,30 @@ function App() {
     }, [])
 
     // Rol y nombre del usuario (tabla profiles de Supabase)
-    const [perfil, setPerfil] = useState<{ rol: string; nombre: string | null } | null>(null)
     const userId = sesion?.user.id
+    const [acceso, setAcceso] = useState<{ userId: string; perfil: Perfil | null; permisos: Permiso[]; error: string } | null>(null)
+    const perfil = acceso && acceso.userId === userId ? acceso.perfil : null
+    const permisos = acceso && acceso.userId === userId ? acceso.permisos : []
+    const puede = (seccion: Seccion, accion: Accion = 'consultar') => tienePermiso(perfil, permisos, seccion, accion)
     useEffect(() => {
         if (!supabase || !userId) return
-        supabase.from('profiles').select('rol, nombre').eq('id', userId).maybeSingle()
-            .then(({ data }) => setPerfil(data))
+        const sb = supabase
+        let vigente = true
+        const cargar = async () => {
+            try {
+                const { data, error } = await sb.from('profiles').select('rol, nombre, activo').eq('id', userId).maybeSingle()
+                if (error || !data?.activo) throw new Error('Tu perfil no está activo o no se ha podido comprobar el acceso.')
+                const r = data.rol === 'admin' ? { data: [], error: null } : await sb.from('role_permissions').select('*').eq('rol', data.rol)
+                if (r.error) throw new Error('No se han podido comprobar los permisos.')
+                if (vigente) setAcceso({ userId, perfil: data, permisos: r.data ?? [], error: '' })
+            } catch (e) {
+                if (vigente) setAcceso({ userId, perfil: null, permisos: [], error: e instanceof Error ? e.message : 'No se ha podido comprobar el acceso.' })
+            }
+        }
+        void cargar()
+        window.addEventListener('focus', cargar)
+        const intervalo = window.setInterval(cargar, 60000)
+        return () => { vigente = false; window.removeEventListener('focus', cargar); clearInterval(intervalo) }
     }, [userId])
 
     const titulo =
@@ -83,6 +102,7 @@ function App() {
             : pathname === '/reclamaciones' ? 'Reclamaciones'
                 : pathname === '/proveedores' ? 'Proveedores'
                     : pathname === '/no-conformidad' ? 'No conformidad'
+                        : pathname === '/configuracion' ? 'Configuración'
                         : pathname === '/admin' ? 'Trabajadores'
                         : 'Panel'
 
@@ -106,11 +126,12 @@ function App() {
         return <div className="flex min-h-screen items-center justify-center bg-[#f4f4f5] text-sm text-[#71717a]">Cargando…</div>
     }
     if (sesion === null) return <Navigate to="/login" replace />
+    if (!acceso || acceso.userId !== userId) return <p role="status" className="p-8">Comprobando permisos…</p>
 
     const nombreUsuario = perfil?.nombre || sesion.user.name || sesion.user.email || 'Usuario'
     const iniciales = nombreUsuario.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('')
     // Rol tal cual está guardado en Supabase (profiles.rol)
-    const rolUsuario = perfil?.rol ? perfil.rol.charAt(0).toUpperCase() + perfil.rol.slice(1) : ''
+    const rolUsuario = nombreRol(perfil?.rol)
 
     // Botón de la barra inferior en móvil
     const claseTab = (activo: boolean) => 'relative flex min-w-0 flex-col items-center justify-center gap-1.5 pt-3 pb-2.5 text-[11px] whitespace-nowrap transition before:absolute before:inset-x-0 before:top-0 before:h-0.5 ' + (activo ? 'font-semibold text-[#111111] before:bg-[#111111]' : 'font-medium text-[#71717a] before:bg-transparent')
@@ -118,28 +139,29 @@ function App() {
     const enlaces = (
         <>
                     <p className="px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Principal</p>
-                    <NavLink to="/" end className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                    {puede('panel') && (<NavLink to="/" end className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
-                    </NavLink>
-                    <EnlaceDesplegable ruta="/control-calidad" nombre="Control de Calidad" secciones={seccionesCalidad}
-                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>} />
+                    </NavLink>)}
+                    {puede('calidad') && (<EnlaceDesplegable ruta="/control-calidad" nombre="Control de Calidad" secciones={seccionesCalidad}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>} />)}
 
                     <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Formularios</p>
-                    <NavLink to="/reclamaciones" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                    {puede('reclamaciones') && (<NavLink to="/reclamaciones" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
                         Reclamaciones
-                    </NavLink>
-                    <EnlaceDesplegable ruta="/proveedores" nombre="Proveedores" secciones={seccionesProveedores}
-                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>} />
-                    <NavLink to="/no-conformidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
+                    </NavLink>)}
+                    {puede('proveedores') && (<EnlaceDesplegable ruta="/proveedores" nombre="Proveedores" secciones={seccionesProveedores}
+                        icono={<svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>} />)}
+                    {puede('no_conformidad') && (<NavLink to="/no-conformidad" className={({ isActive }) => 'mt-1 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
                         No conformidad
-                    </NavLink>
+                    </NavLink>)}
 
                     {perfil?.rol === 'admin' && (
                         <>
                             <p className="mt-6 px-3 text-[10px] font-bold tracking-[0.2em] text-[#a1a1aa] uppercase">Administración</p>
+                            <Link to="/configuracion" className="mt-2 block rounded-md px-3 py-2 hover:bg-[#fafafa]">Configuración</Link>
                             <NavLink to="/admin" className={({ isActive }) => 'mt-2 flex items-center gap-2.5 rounded-md px-3 py-2 transition ' + (isActive ? 'bg-[#f4f4f5] font-semibold text-[#111111] [&_svg]:text-[#e1251b]' : 'hover:bg-[#fafafa] hover:text-[#111111]')}>
                                 <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></svg>
                                 Trabajadores
@@ -202,6 +224,7 @@ function App() {
                             })}
                         </nav>
                         {/* Ordenador: botones de acción de la página (components/EnCabecera) */}
+                        {perfil?.rol === 'admin' && <Link to="/configuracion" aria-label="Configuración" className="rounded-md border border-[#e4e4e7] px-3 py-2 text-sm lg:hidden">Permisos</Link>}
                         <div id="acciones-cabecera" className="ml-auto hidden items-center gap-2 lg:flex" />
                         {/* Móvil: trabajadores (solo admin) y cerrar sesión */}
                         {perfil?.rol === 'admin' && (
@@ -218,31 +241,35 @@ function App() {
 
                 {/* Aquí se pinta la página de cada ruta */}
                 <main className="flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 lg:pb-6 lg:px-8 print:p-0">
-                    <Outlet context={{ perfil, setFichaAbierta }} />
+                    {acceso.error ? <p role="alert">{acceso.error} <button type="button" onClick={() => window.location.reload()} className="underline">Reintentar</button></p>
+                        : (pathname === '/admin' || pathname === '/configuracion') ? (perfil?.rol === 'admin' ? <Outlet context={{ perfil, permisos, setFichaAbierta }} /> : <p role="alert">Solo los administradores pueden acceder a esta sección.</p>)
+                        : !SECCIONES.some(s => s.ruta === pathname && puede(s.id)) ? <p role="alert">No tienes permiso para acceder a esta sección. Pide al administrador que revise tu perfil.</p>
+                        : pathname === '/' && !puede('calidad') ? <section><h1 className="text-xl font-semibold">Tus secciones</h1><div className="mt-4 flex flex-wrap gap-3">{SECCIONES.filter(s => s.id !== 'panel' && puede(s.id)).map(s => <Link key={s.id} to={s.ruta} className="rounded-md border border-[#e4e4e7] bg-white p-4">{s.label}</Link>)}</div></section>
+                        : <Outlet key={userId + ':' + perfil?.rol + ':' + JSON.stringify(permisos)} context={{ perfil, permisos, setFichaAbierta }} />}
                 </main>
 
                 {/* Navegación inferior en móvil */}
                 <nav aria-label="Navegación principal" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#e4e4e7] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
-                    <NavLink to="/" end className={({ isActive }) => claseTab(isActive)}>
+                    {puede('panel') && (<NavLink to="/" end className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" /></svg>
                         Panel
-                    </NavLink>
-                    <NavLink to="/control-calidad" className={({ isActive }) => claseTab(isActive)}>
+                    </NavLink>)}
+                    {puede('calidad') && (<NavLink to="/control-calidad" className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3" /><path d="M7 15h10" /></svg>
                         Calidad
-                    </NavLink>
-                    <NavLink to="/reclamaciones" className={({ isActive }) => claseTab(isActive)}>
+                    </NavLink>)}
+                    {puede('reclamaciones') && (<NavLink to="/reclamaciones" className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 16h.01" /></svg>
                         Reclam.
-                    </NavLink>
-                    <NavLink to="/proveedores" className={({ isActive }) => claseTab(isActive)}>
+                    </NavLink>)}
+                    {puede('proveedores') && (<NavLink to="/proveedores" className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 4h13v11H1zM14 8h4l4 4v3h-8z" /><circle cx="5.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></svg>
                         Proveed.
-                    </NavLink>
-                    <NavLink to="/no-conformidad" className={({ isActive }) => claseTab(isActive)}>
+                    </NavLink>)}
+                    {puede('no_conformidad') && (<NavLink to="/no-conformidad" className={({ isActive }) => claseTab(isActive)}>
                         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
                         No conf.
-                    </NavLink>
+                    </NavLink>)}
                 </nav>
             </div>
         </div>
