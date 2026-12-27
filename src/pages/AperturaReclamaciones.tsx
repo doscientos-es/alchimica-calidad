@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { DEPARTAMENTOS, nombreRol, tienePermiso } from '../lib/permisos'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Toast from '../components/Toast'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
@@ -8,16 +9,17 @@ import { claseEstado, diasEntre, euros, fechaCorta, hoy, mensajeError, siguiente
 import { Segmentado } from '../components/Segmentado'
 import { AnexoArchivos } from '../components/AnexoArchivos'
 import { Nota } from '../components/Nota'
-import { BUCKET_RECLAMACIONES, adjuntosVacios, rutaArchivo, type Adjuntos } from '../lib/anexos'
+import { almacenReclamaciones, guardarAdjuntos, adjuntosVacios, type Adjuntos } from '../lib/anexos'
 import { prepararHojas, soltarHojas, type Hoja } from '../lib/impresion'
 import { EnCabeceraSolo } from '../components/EnCabecera'
 
-type Fila = { id: string; numero: string; fecha_recepcion: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number }
+type Fila = { id: string; numero: string; fecha_recepcion: string | null; producto: string | null; motivo: string | null; estado: string; coste_total: number; departamento: string | null }
 type Tramo = { fecha_envio: string; fecha_respuesta: string; notas: string }
 const tramoVacio = (): Tramo => ({ fecha_envio: '', fecha_respuesta: '', notas: '' })
 
 type Ficha = {
     id: string | null
+    departamento: string
     numero: string; fecha_recepcion: string; cliente: string; producto: string; lote: string; cantidad_afectada: string
     motivo: string; estado: string; descripcion: string
     anexo_ensayos: string; anexo_albaran: string; anexo_fotos: string; anexo_abono: string
@@ -49,7 +51,7 @@ const CIRCUITO = [
 const ESTADOS = ['Abierta', 'En curso', 'Cerrada']
 
 const fichaVacia = (numero = ''): Ficha => ({
-    id: null, numero, fecha_recepcion: hoy(), cliente: '', producto: '', lote: '', cantidad_afectada: '',
+    id: null, departamento: '', numero, fecha_recepcion: hoy(), cliente: '', producto: '', lote: '', cantidad_afectada: '',
     motivo: '', estado: 'Abierta', descripcion: '',
     anexo_ensayos: '', anexo_albaran: '', anexo_fotos: '', anexo_abono: '',
     coste_producto: '', detalle_producto: '', coste_portes: '', detalle_portes: '', coste_personal: '', detalle_personal: '',
@@ -58,8 +60,11 @@ const fichaVacia = (numero = ''): Ficha => ({
 })
 
 export function AperturaReclamaciones() {
-    const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
+    const { perfil, permisos, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
+    const puede = (accion: 'crear' | 'editar' | 'aprobar' | 'ver_todas' | 'reasignar') => tienePermiso(perfil, permisos, 'reclamaciones', accion)
+    const [vistaTodas, setVistaTodas] = useState(esAdmin)
+    const puedeVerTodas = puede('ver_todas')
     const [filas, setFilas] = useState<Fila[] | null>(null)
     const [busqueda, setBusqueda] = useState('')
     const [ficha, setFicha] = useState<Ficha | null>(null)
@@ -71,10 +76,14 @@ export function AperturaReclamaciones() {
     const [params, setParams] = useSearchParams()
     const idUrl = params.get('id')
 
-    const consultaLista = () => supabase!
+    const consultaLista = useCallback(() => {
+        let q = supabase!
         .from('reclamaciones')
-        .select('id, numero, fecha_recepcion, producto, motivo, estado, coste_total')
+        .select('id, numero, fecha_recepcion, producto, motivo, estado, coste_total, departamento')
         .order('created_at', { ascending: false })
+        if (!esAdmin && (!puedeVerTodas || !vistaTodas)) q = q.eq('departamento', perfil?.rol ?? '')
+        return q
+    }, [esAdmin, puedeVerTodas, vistaTodas, perfil?.rol])
 
     const cargarLista = async () => {
         if (!supabase) return
@@ -89,41 +98,57 @@ export function AperturaReclamaciones() {
             if (error) setError(mensajeError(error))
             setFilas((data ?? []) as Fila[])
         })
-    }, [])
+    }, [consultaLista])
 
     const nueva = async () => {
+        if (!puede('crear')) return
         setError(''); setAviso(''); setErrores({})
         if (idUrl) setParams({})
-        setFicha(fichaVacia(await siguienteNumero('reclamaciones', 'numero', 'RE')))
+        setFicha({ ...fichaVacia(await siguienteNumero('reclamaciones', 'numero', 'RE')), departamento: DEPARTAMENTOS.some(d => d.id === perfil?.rol) ? perfil!.rol : '' })
     }
 
+    const apertura = useRef({ id: '', version: 0 })
     const abrir = async (id: string) => {
-        if (!supabase) return
-        setError(''); setAviso('')
-        const { data, error } = await supabase.from('reclamaciones').select('*, reclamacion_circuito(*)').eq('id', id).single()
-        if (error || !data) { setError(mensajeError(error)); setParams({}); return }
-        if (params.get('id') !== id) setParams({ id })
-        setErrores({})
-        const circuito: Record<string, Tramo> = {}
-        for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '', notas: t.notas ?? '' }
-        const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
-        // Archivos ya subidos de cada anexo
-        const adjuntos = adjuntosFicha()
-        await Promise.all(ANEXOS.map(async a => {
-            const { data: lista } = await supabase!.storage.from(BUCKET_RECLAMACIONES).list(`${id}/${a.clave}`, { sortBy: { column: 'name', order: 'asc' } })
-            adjuntos[a.clave].existentes = (lista ?? []).filter(o => o.id).map(o => ({ nombre: o.name, ruta: `${id}/${a.clave}/${o.name}`, bytes: o.metadata?.size }))
-        }))
-        setFicha({
-            id: data.id, numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
-            lote: texto(data.lote), cantidad_afectada: texto(data.cantidad_afectada), motivo: texto(data.motivo), estado: data.estado, descripcion: texto(data.descripcion),
-            anexo_ensayos: texto(data.anexo_ensayos), anexo_albaran: texto(data.anexo_albaran), anexo_fotos: texto(data.anexo_fotos), anexo_abono: texto(data.anexo_abono),
-            coste_producto: Number(data.coste_producto) ? String(data.coste_producto) : '', detalle_producto: texto(data.detalle_producto),
-            coste_portes: Number(data.coste_portes) ? String(data.coste_portes) : '', detalle_portes: texto(data.detalle_portes),
-            coste_personal: Number(data.coste_personal) ? String(data.coste_personal) : '', detalle_personal: texto(data.detalle_personal),
-            ventas_nombre: data.ventas_nombre, ventas_fecha: data.ventas_fecha, area_nombre: data.area_nombre, area_fecha: data.area_fecha,
-            gerencia_nombre: data.gerencia_nombre, gerencia_fecha: data.gerencia_fecha,
-            circuito, adjuntos,
-        })
+        if (!supabase || apertura.current.id === id) return
+        const version = apertura.current.version + 1
+        apertura.current = { id, version }
+        try {
+            setError(''); setAviso('')
+            const { data, error } = await supabase.from('reclamaciones').select('*, reclamacion_circuito(*)').eq('id', id).single()
+            if (error || !data) { setError(mensajeError(error)); setParams({}); return }
+            setErrores({})
+            const circuito: Record<string, Tramo> = {}
+            for (const t of data.reclamacion_circuito ?? []) circuito[t.codigo] = { fecha_envio: t.fecha_envio ?? '', fecha_respuesta: t.fecha_respuesta ?? '', notas: t.notas ?? '' }
+            const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+            // Archivos ya subidos de cada anexo
+            const adjuntos = adjuntosFicha()
+            try {
+                const almacen = almacenReclamaciones()
+                await Promise.all(ANEXOS.map(async a => {
+                    const archivos = []
+                    for (let offset = 0; ; offset += 100) {
+                        const pagina = await almacen.list({ prefix: id + '/' + a.clave, limit: 100, offset })
+                        archivos.push(...pagina)
+                        if (pagina.length < 100) break
+                    }
+                    adjuntos[a.clave].existentes = archivos.sort((a,b) => a.name.localeCompare(b.name)).map(o => ({ nombre: o.name, ruta: o.path, bytes: o.size }))
+                }))
+            } catch { setError('No se han podido cargar todos los adjuntos. Vuelve a abrir la reclamación.'); return }
+
+            if (apertura.current.version !== version) return
+            setFicha({
+                id: data.id, departamento: data.departamento ?? '', numero: data.numero, fecha_recepcion: texto(data.fecha_recepcion), cliente: texto(data.cliente), producto: texto(data.producto),
+                lote: texto(data.lote), cantidad_afectada: texto(data.cantidad_afectada), motivo: texto(data.motivo), estado: data.estado, descripcion: texto(data.descripcion),
+                anexo_ensayos: texto(data.anexo_ensayos), anexo_albaran: texto(data.anexo_albaran), anexo_fotos: texto(data.anexo_fotos), anexo_abono: texto(data.anexo_abono),
+                coste_producto: Number(data.coste_producto) ? String(data.coste_producto) : '', detalle_producto: texto(data.detalle_producto),
+                coste_portes: Number(data.coste_portes) ? String(data.coste_portes) : '', detalle_portes: texto(data.detalle_portes),
+                coste_personal: Number(data.coste_personal) ? String(data.coste_personal) : '', detalle_personal: texto(data.detalle_personal),
+                ventas_nombre: data.ventas_nombre, ventas_fecha: data.ventas_fecha, area_nombre: data.area_nombre, area_fecha: data.area_fecha,
+                gerencia_nombre: data.gerencia_nombre, gerencia_fecha: data.gerencia_fecha,
+                circuito, adjuntos,
+            })
+            if (params.get('id') !== id) setParams({ id })
+        } finally { if (apertura.current.version === version) apertura.current.id = '' }
     }
 
     // Abre la ficha indicada en ?id= (también con atrás/adelante del navegador)
@@ -197,9 +222,10 @@ export function AperturaReclamaciones() {
     }
 
     const guardar = async () => {
-        if (!supabase || !ficha) return
+        if (!supabase || !ficha || !puede(ficha.id ? 'editar' : 'crear')) return
         setError(''); setAviso('')
         const e: Record<string, string> = {}
+        if (!ficha.departamento) e.departamento = 'Elige el departamento responsable.'
         if (!ficha.numero.trim()) e.numero = 'Indica el número de reclamación.'
         for (const c of ['coste_producto', 'coste_portes', 'coste_personal'] as const) {
             if (ficha[c] !== '' && importe(ficha[c]) < 0) e[c] = 'El importe no puede ser negativo.'
@@ -212,6 +238,7 @@ export function AperturaReclamaciones() {
         const conFechas = Object.values(ficha.circuito).some(t => t.fecha_envio || t.fecha_respuesta)
         const estado = conforme ? 'Cerrada' : ficha.estado === 'Cerrada' ? (conFechas ? 'En curso' : 'Abierta') : ficha.estado
         const datos = {
+            departamento: ficha.departamento,
             numero: ficha.numero.trim(), fecha_recepcion: vacioANull(ficha.fecha_recepcion), cliente: vacioANull(ficha.cliente),
             producto: vacioANull(ficha.producto), lote: vacioANull(ficha.lote), cantidad_afectada: vacioANull(ficha.cantidad_afectada),
             motivo: vacioANull(ficha.motivo), estado, descripcion: vacioANull(ficha.descripcion),
@@ -227,6 +254,7 @@ export function AperturaReclamaciones() {
             : await supabase.from('reclamaciones').insert(datos).select('id').single()
         if (res.error || !res.data) { setGuardando(false); setError(mensajeError(res.error)); return }
         const id = res.data.id as string
+        setFicha(f => f && { ...f, id })
 
         // Circuito: se guardan los tramos con alguna fecha o nota y se borran los vacíos
         const conDatos = CIRCUITO.filter(c => ficha.circuito[c.codigo]?.fecha_envio || ficha.circuito[c.codigo]?.fecha_respuesta || ficha.circuito[c.codigo]?.notas.trim())
@@ -238,29 +266,25 @@ export function AperturaReclamaciones() {
             }), { onConflict: 'reclamacion_id,codigo' })
             if (error) { setGuardando(false); setError(mensajeError(error)); return }
         }
-        if (sinDatos.length) await supabase.from('reclamacion_circuito').delete().eq('reclamacion_id', id).in('codigo', sinDatos)
-
-        // Anexos: se quitan los marcados y se suben los nuevos
-        const fallos: string[] = []
-        const almacen = supabase.storage.from(BUCKET_RECLAMACIONES)
-        const archivos = async (carpeta: string, adj: Adjuntos, nombre: string) => {
-            if (adj.borrar.length) {
-                const { error } = await almacen.remove(adj.borrar)
-                if (error) fallos.push(`no se han podido quitar archivos de «${nombre}»`)
-            }
-            for (const f of adj.nuevos) {
-                const { error } = await almacen.upload(rutaArchivo(carpeta, f), f, { contentType: f.type || undefined })
-                if (error) fallos.push(`${f.name} (${mensajeError(error)})`)
-            }
+        if (sinDatos.length) {
+            const { error } = await supabase.from('reclamacion_circuito').delete().eq('reclamacion_id', id).in('codigo', sinDatos)
+            if (error) { setGuardando(false); setError(mensajeError(error)); return }
         }
-        for (const a of ANEXOS) await archivos(`${id}/${a.clave}`, ficha.adjuntos[a.clave], a.titulo)
+
+        const fallos: string[] = []
+        const adjuntos = { ...ficha.adjuntos }
+        for (const a of ANEXOS) {
+            const r = await guardarAdjuntos(almacenReclamaciones(), id + '/' + a.clave, adjuntos[a.clave])
+            adjuntos[a.clave] = r.adjuntos
+            fallos.push(...r.fallos)
+        }
+        setFicha(f => f && { ...f, id, adjuntos })
 
         setGuardando(false)
         const num = ficha.numero
         if (fallos.length) {
             // La reclamación está guardada: se reabre para que se vea qué archivos faltan
             await cargarLista()
-            await abrir(id)
             setError(`Reclamación ${num} guardada, pero hay anexos o archivos que no se han podido guardar: ${fallos.join('; ')}.`)
             return
         }
@@ -271,12 +295,14 @@ export function AperturaReclamaciones() {
 
     const eliminar = async () => {
         if (!supabase || !ficha?.id) return
-        const { error } = await supabase.from('reclamaciones').delete().eq('id', ficha.id)
         setConfirmarBorrado(false)
+        try {
+            const almacen = almacenReclamaciones()
+            for (const a of ANEXOS.flatMap(a => ficha.adjuntos[a.clave].existentes)) await almacen.remove(a.ruta)
+        } catch { setError('No se han podido eliminar todos los adjuntos. La reclamación se conserva.'); return }
+        const { error } = await supabase.from('reclamaciones').delete().eq('id', ficha.id)
         if (error) { setError(mensajeError(error)); return }
-        // Se borran también sus archivos adjuntos
-        const rutas = ANEXOS.flatMap(a => ficha.adjuntos[a.clave].existentes.map(x => x.ruta))
-        if (rutas.length) await supabase.storage.from(BUCKET_RECLAMACIONES).remove(rutas)
+
         volver()
         await cargarLista()
         setAviso('Reclamación eliminada.')
@@ -297,20 +323,21 @@ export function AperturaReclamaciones() {
                     {/* ---------- LISTADO ---------- */}
                     <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
                         <h1 className="sr-only">Reclamaciones</h1>
-                        <button type="button" onClick={nueva} className={btnPrimario}>
+                        <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva reclamación
                         </button>
                     </div>
                     <EnCabeceraSolo>
-                        <button type="button" onClick={nueva} className={btnPrimario}>
+                        <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva reclamación
                         </button>
                     </EnCabeceraSolo>
                     <section className={'mt-6 lg:mt-0 ' + tarjeta}>
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e4e4e7] px-5 py-3">
-                            <h2 className="text-[13px] font-semibold">Registro de reclamaciones</h2>
+                            <h2 className="text-[13px] font-semibold">{esAdmin || vistaTodas ? 'Registro de reclamaciones' : 'Reclamaciones de ' + nombreRol(perfil?.rol)}</h2>
+                            {!esAdmin && puede('ver_todas') && <label className="text-sm"><input type="checkbox" checked={vistaTodas} onChange={e => setVistaTodas(e.target.checked)} /> Incluir otros departamentos</label>}
                             <SearchField aria-label="Buscar reclamación" placeholder="Buscar número, producto…" value={busqueda} onChange={setBusqueda} className="w-full sm:w-72" />
                         </div>
                         <div className="overflow-x-auto">
@@ -325,7 +352,7 @@ export function AperturaReclamaciones() {
                                         ))
                                     ) : visibles.length ? visibles.map(f => (
                                         <tr key={f.id} onClick={() => abrir(f.id)} className="cursor-pointer transition hover:bg-[#fafafa]">
-                                            <td data-m="titulo" className="font-semibold">{f.numero}</td>
+                                            <td data-m="titulo" className="font-semibold">{f.numero}<span className="block text-xs font-normal text-[#71717a]">{nombreRol(f.departamento)}</span></td>
                                             <td data-m="meta">{fechaCorta(f.fecha_recepcion)}</td>
                                             <td data-m="meta">{f.producto || '—'}</td>
                                             <td data-m="estado"><span className={claseEstado(f.estado)}>{f.estado}</span></td>
@@ -343,7 +370,7 @@ export function AperturaReclamaciones() {
                                                 <>
                                                     <p className="font-medium">Aún no hay reclamaciones.</p>
                                                     <p className="mt-1 text-sm text-[#71717a]">Las reclamaciones aparecen aquí cuando se registran.</p>
-                                                    <button type="button" onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva reclamación</button>
+                                                    <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva reclamación</button>
                                                 </>
                                             )}
                                         </td></tr>
@@ -380,11 +407,16 @@ export function AperturaReclamaciones() {
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Ficha operativa de reclamación {ficha.numero}</h1>
                     
 
-                    <div className="mt-6 space-y-6">
+                    <div className="mt-6 min-w-0 space-y-6">
                         {/* 1 */}
-                        <section className={tarjeta}>
+                        <fieldset disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={tarjeta}>
                             <div className={cabecera}><span className={numero}>1</span><h2 className="text-[13px] font-semibold">Registro comercial (Ventas)</h2></div>
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
+                                <SelectField label="Departamento responsable" isRequired errorMessage={errores.departamento}
+                                    items={DEPARTAMENTOS} getItemKey={i => i.id} getItemLabel={i => i.label}
+                                    value={ficha.departamento || null} isDisabled={!puede('reasignar')}
+                                    description={!ficha.departamento ? 'Asigna el departamento para poder guardar.' : undefined}
+                                    onChange={(k: string | number | null) => k !== null && campo('departamento')(String(k))} />
                                 <TextField label="Nº Reclamación" placeholder="RE-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                 <TextField label="Fecha recepción" type="date" value={ficha.fecha_recepcion} onChange={campo('fecha_recepcion')} />
                                 <AutocompleteCombobox label="Nº Lote" allowsCustomValue placeholder="Buscar lote…"
@@ -403,14 +435,14 @@ export function AperturaReclamaciones() {
                                 <TextField label="Producto / Referencia" placeholder="Ej.: Poliurea 2K · REF-2040" value={ficha.producto} onChange={campo('producto')} />
                                 <TextField label="Cantidad afectada" placeholder="Ej.: 12 cubos de 20 kg" value={ficha.cantidad_afectada} onChange={campo('cantidad_afectada')} />
                                 <div className="sm:hidden"><Segmentado label="Estado" opciones={ESTADOS.map(e => ({ id: e, label: e }))} valor={ficha.estado} onChange={campo('estado')} /></div>
-                                <SelectField className="max-sm:hidden" label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={k => k !== null && campo('estado')(String(k))} />
+                                <SelectField className="max-sm:hidden" label="Estado" items={ESTADOS.map(e => ({ id: e, label: e }))} getItemKey={i => i.id} getItemLabel={i => i.label} value={ficha.estado} onChange={(k: string | number | null) => k !== null && campo('estado')(String(k))} />
                                 <TextareaField label="Motivo" placeholder="Motivo de la reclamación…" className="sm:col-span-2" rows={2} value={ficha.motivo} onChange={campo('motivo')} />
                                 <TextareaField label="Descripción de la incidencia" placeholder="Qué ha pasado, dónde y cómo lo ha detectado el cliente…" className="sm:col-span-2" rows={3} value={ficha.descripcion} onChange={campo('descripcion')} />
                             </div>
-                        </section>
+                        </fieldset>
 
                         {/* 2 */}
-                        <section className={tarjeta}>
+                        <fieldset disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={tarjeta}>
                             <div className={cabecera}><span className={numero}>2</span><h2 className="text-[13px] font-semibold">Circuito técnico por departamento y tiempos</h2></div>
                             {/* Móvil: un bloque por departamento */}
                             <ul className="divide-y divide-[#f4f4f5] sm:hidden">
@@ -476,7 +508,7 @@ export function AperturaReclamaciones() {
                                 </table>
                             </div>
                             <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a]">Los días se calculan solos a partir de las dos fechas.</p>
-                        </section>
+                        </fieldset>
 
                         {/* 3 */}
                         <section className={tarjeta}>
@@ -484,7 +516,7 @@ export function AperturaReclamaciones() {
                                 <span className={numero}>3</span><h2 className="text-[13px] font-semibold">Documentación anexa vinculada</h2>                            </div>
                             <div className="grid gap-4 p-5 sm:grid-cols-2">
                                 {ANEXOS.map((a, i) => (
-                                    <AnexoArchivos key={a.clave} numero={i + 1} titulo={a.titulo.split(' · ')[1]} valor={ficha.adjuntos[a.clave]}
+                                    <AnexoArchivos soloLectura={guardando || !puede(ficha.id ? 'editar' : 'crear')} key={a.clave} numero={i + 1} titulo={a.titulo.split(' · ')[1]} valor={ficha.adjuntos[a.clave]}
                                         onChange={v => setFicha(f => f && { ...f, adjuntos: { ...f.adjuntos, [a.clave]: v } })}
                                         nota={ficha[a.campo]} onNota={campo(a.campo)} />
                                 ))}
@@ -492,7 +524,7 @@ export function AperturaReclamaciones() {
                         </section>
 
                         {/* 4 */}
-                        <section className={tarjeta}>
+                        <fieldset disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={tarjeta}>
                             <div className={cabecera}><span className={numero}>4</span><h2 className="text-[13px] font-semibold">Valoración del coste económico</h2></div>
                             <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-[minmax(0,14rem)_1fr]">
                                 <TextField label="Producto repuesto o destruido" type="number" min="0" step="0.01" suffix="€" inputMode="decimal" placeholder="0,00" errorMessage={errores.coste_producto} value={ficha.coste_producto} onChange={campo('coste_producto')} />
@@ -506,10 +538,10 @@ export function AperturaReclamaciones() {
                                 <span className="text-xs font-semibold tracking-wide text-[#71717a] uppercase">Impacto económico total de la reclamación</span>
                                 <span className="text-base font-semibold tabular-nums">{euros(total)}</span>
                             </div>
-                        </section>
+                        </fieldset>
 
                         {/* 5 */}
-                        <section className={tarjeta}>
+                        <fieldset disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={tarjeta}>
                             <div className={cabecera}><span className={numero}>5</span><h2 className="text-[13px] font-semibold">Validación, autorización y cierre de expediente</h2></div>
                             <div className="grid gap-x-6 gap-y-5 p-5 md:grid-cols-3">
                                 {([['ventas', 'Responsable de ventas'], ['area', 'Responsable de área'], ['gerencia', 'Gerencia / Calidad']] as const).map(([clave, titulo]) => {
@@ -527,7 +559,7 @@ export function AperturaReclamaciones() {
                                             ) : (
                                                 <p className="text-sm text-[#71717a]">Sin conformidad</p>
                                             )}
-                                            <button type="button" className={btnSecundario + ' mt-auto self-start print:hidden'} onClick={() => setFicha(f => f && { ...f, [`${clave}_fecha`]: fecha ? null : hoy(), [`${clave}_nombre`]: null })}>
+                                            <button type="button" disabled={!puede('aprobar')} className={btnSecundario + ' mt-auto self-start print:hidden'} onClick={() => setFicha(f => f && { ...f, [`${clave}_fecha`]: fecha ? null : hoy(), [`${clave}_nombre`]: null })}>
                                                 {fecha ? 'Retirar conformidad' : 'Dar conformidad'}
                                             </button>
                                         </div>
@@ -535,7 +567,7 @@ export function AperturaReclamaciones() {
                                 })}
                             </div>
                             <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a] print:hidden">La conformidad queda registrada con tu usuario y la fecha del día al guardar.</p>
-                        </section>
+                        </fieldset>
                     </div>
 
                     {/* Solo al imprimir: cada foto o página de PDF adjunta, en su propia hoja */}
@@ -553,7 +585,7 @@ export function AperturaReclamaciones() {
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                         <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
-                        <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                        <button type="button" onClick={guardar} disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>
                 </>
             )}

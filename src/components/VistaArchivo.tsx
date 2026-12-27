@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { enlace, extension, nombreVisible, tipoVista, type Archivo } from '../lib/anexos'
+import { almacenReclamaciones, enlace, extension, nombreVisible, tipoVista, type Archivo } from '../lib/anexos'
 
 const tamaño = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 
@@ -7,10 +7,11 @@ type Props = {
     /** Archivo ya subido, o uno recién elegido que aún no se ha guardado */
     archivo: Archivo | File
     onQuitar: () => void
+    soloLectura?: boolean
 }
 
 /** Miniatura de un archivo: vista previa de imágenes y PDF, que se abre en grande al pulsarla. */
-export function VistaArchivo({ archivo, onQuitar }: Props) {
+export function VistaArchivo({ archivo, onQuitar, soloLectura = false }: Props) {
     const nuevo = archivo instanceof File
     const nombre = nuevo ? archivo.name : nombreVisible(archivo.nombre)
     const bytes = nuevo ? archivo.size : archivo.bytes
@@ -27,13 +28,26 @@ export function VistaArchivo({ archivo, onQuitar }: Props) {
     useEffect(() => {
         if (!tipoVista(nombre)) return
         let vivo = true
-        if (archivo instanceof File) {
-            const local = URL.createObjectURL(archivo)
-            Promise.resolve().then(() => vivo && setUrl(local))
-            return () => { vivo = false; URL.revokeObjectURL(local) }
+        let local = ''
+        const preparar = async () => {
+            try {
+                if (tipoVista(nombre) === 'pdf') {
+                    const datos = archivo instanceof File ? archivo : (await almacenReclamaciones().download(archivo.ruta)).body
+                    const contenido = datos instanceof Uint8Array ? new Uint8Array(datos).buffer : datos
+                    const blob = new Blob([contenido], { type: 'application/pdf' })
+                    const u = URL.createObjectURL(blob)
+                    if (!vivo) { URL.revokeObjectURL(u); return }
+                    local = u; setUrl(u)
+                } else if (archivo instanceof File) {
+                    local = URL.createObjectURL(archivo); if (vivo) setUrl(local)
+                } else {
+                    const u = await enlace(archivo, 3600)
+                    if (vivo) setUrl(u)
+                }
+            } catch { if (vivo) setUrl('') }
         }
-        enlace(archivo, 3600).then(u => vivo && setUrl(u))
-        return () => { vivo = false }
+        void preparar()
+        return () => { vivo = false; if (local) URL.revokeObjectURL(local) }
     }, [nuevo ? archivo : ruta]) // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => { if (abierto) dialogo.current?.showModal() }, [abierto])
@@ -53,7 +67,7 @@ export function VistaArchivo({ archivo, onQuitar }: Props) {
     const abrir = async () => {
         if (!tipo) { descargar(); return }
         // Los ya subidos piden un enlace nuevo, por si el de la miniatura ha caducado
-        const u = archivo instanceof File ? url : await enlace(archivo, 3600)
+        const u = archivo instanceof File || tipo === 'pdf' ? url : await enlace(archivo, 3600)
         if (u) setAbierto(u)
     }
     const pulsable = !!tipo || !nuevo
@@ -81,10 +95,10 @@ export function VistaArchivo({ archivo, onQuitar }: Props) {
                     <span className="mt-0.5 block truncate text-xs text-[#71717a]">{detalle}{nuevo && <span className="text-[#a16207]"> · Sin guardar</span>}</span>
                 </span>
             </button>
-            <button type="button" aria-label={`Quitar ${nombre}`} title="Quitar" onClick={onQuitar}
+            {!soloLectura && <button type="button" aria-label={`Quitar ${nombre}`} title="Quitar" onClick={onQuitar}
                 className="absolute top-2 right-2 cursor-pointer rounded-full bg-white/95 p-1.5 text-[#52525b] shadow-sm ring-1 ring-black/10 transition group-focus-within/archivo:opacity-100 group-hover/archivo:opacity-100 hover:bg-[#e1251b] hover:text-white pointer-fine:opacity-0 print:hidden">
                 <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-            </button>
+            </button>}
 
             {abierto && (
                 <dialog ref={dialogo} aria-label={nombre} onClose={() => setAbierto('')} onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}

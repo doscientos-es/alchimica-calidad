@@ -1,3 +1,4 @@
+import { tienePermiso } from '../lib/permisos'
 import { useEffect, useState } from 'react'
 import Toast from '../components/Toast'
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
@@ -39,8 +40,9 @@ const estadoDe = (eficaz: boolean | null, calidadFecha: string | null, numAccion
     eficaz === true && calidadFecha ? 'Cerrada' : numAcciones > 0 ? 'En seguimiento' : 'Abierta'
 
 export function InformeNoConformidad() {
-    const { perfil, setFichaAbierta } = useOutletContext<ContextoApp>()
+    const { perfil, permisos, setFichaAbierta } = useOutletContext<ContextoApp>()
     const esAdmin = perfil?.rol === 'admin'
+    const puede = (accion: 'crear' | 'editar' | 'aprobar') => tienePermiso(perfil, permisos, 'no_conformidad', accion)
     const [filas, setFilas] = useState<Fila[] | null>(null)
     const [usuarios, setUsuarios] = useState<string[]>([])
     const [reclamaciones, setReclamaciones] = useState<{ id: string; numero: string; cliente: string | null }[]>([])
@@ -81,6 +83,7 @@ export function InformeNoConformidad() {
     const opcionesUsuarios = usuarios.map(n => ({ id: n }))
 
     const nueva = async () => {
+        if (!puede('crear')) return
         setError(''); setAviso(''); setErrores({})
         if (idUrl) setParams({})
         setFicha(fichaVacia(await siguienteNumero('no_conformidades', 'numero', 'NC')))
@@ -152,7 +155,7 @@ export function InformeNoConformidad() {
     const accion = (i: number, k: keyof Accion, v: string) => setFicha(f => f && { ...f, acciones: f.acciones.map((a, j) => (j === i ? { ...a, [k]: v } : a)) })
 
     const guardar = async () => {
-        if (!supabase || !ficha) return
+        if (!supabase || !ficha || !puede(ficha.id ? 'editar' : 'crear')) return
         setError(''); setAviso('')
         const e: Record<string, string> = {}
         if (!ficha.numero.trim()) e.numero = 'Indica el código de la no conformidad.'
@@ -237,13 +240,13 @@ export function InformeNoConformidad() {
                     {/* ---------- LISTADO ---------- */}
                     <div className="flex flex-wrap items-center justify-end gap-4 lg:hidden">
                         <h1 className="sr-only">No conformidades</h1>
-                        <button type="button" onClick={nueva} className={btnPrimario}>
+                        <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva no conformidad
                         </button>
                     </div>
                     <EnCabeceraSolo>
-                        <button type="button" onClick={nueva} className={btnPrimario}>
+                        <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario}>
                             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             Nueva no conformidad
                         </button>
@@ -287,7 +290,7 @@ export function InformeNoConformidad() {
                                                 <>
                                                     <p className="font-medium">Aún no hay no conformidades.</p>
                                                     <p className="mt-1 text-xs text-[#71717a]">Las no conformidades aparecen aquí cuando se abren.</p>
-                                                    <button type="button" onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva no conformidad</button>
+                                                    <button type="button" disabled={!puede('crear')} onClick={nueva} className={btnPrimario + ' mt-4'}>Nueva no conformidad</button>
                                                 </>
                                             )}
                                         </td></tr>
@@ -319,7 +322,7 @@ export function InformeNoConformidad() {
                     <h1 className="hidden text-xl font-semibold print:block">ALCHIBESA · Informe de no conformidad {ficha.numero} ({estadoFicha})</h1>
                     
 
-                    <div className="mt-6 space-y-6">
+                    <fieldset disabled={!puede(ficha.id ? 'editar' : 'crear')} className="mt-6 min-w-0 space-y-6">
                         {/* 1 */}
                         <section className={tarjeta}>
                             <div className={cabecera}><span className={numero}>1</span><h2 className="text-[13px] font-semibold">Identificación y origen del hallazgo</h2></div>
@@ -339,9 +342,9 @@ export function InformeNoConformidad() {
                                     <TextField label="Nº Código interno NC" placeholder="NC-2026-001" required errorMessage={errores.numero} value={ficha.numero} onChange={campo('numero')} />
                                     <TextField label="Fecha de apertura" type="date" value={ficha.fecha_apertura} onChange={campo('fecha_apertura')} />
                                     <SelectField label="Proceso / Área afectada" items={AREAS.map(a => ({ id: a, label: a }))} getItemKey={i => i.id} getItemLabel={i => i.label}
-                                        value={ficha.area || null} onChange={k => campo('area')(String(k ?? ''))} />
+                                        value={ficha.area || null} onChange={(k: string | number | null) => campo('area')(String(k ?? ''))} />
                                     <SelectField label="Vínculo con reclamación" errorMessage={errores.reclamacion_id} isInvalid={!!errores.reclamacion_id} items={opcionesReclamacion} getItemKey={i => i.id} getItemLabel={i => i.label}
-                                        value={ficha.reclamacion_id || '-'} onChange={k => campo('reclamacion_id')(k === null || k === '-' ? '' : String(k))} />
+                                        value={ficha.reclamacion_id || '-'} onChange={(k: string | number | null) => campo('reclamacion_id')(k === null || k === '-' ? '' : String(k))} />
                                 </div>
                                 <fieldset>
                                     <legend className="mb-2 text-[12.5px] font-medium">Origen de la desviación</legend>
@@ -382,7 +385,7 @@ export function InformeNoConformidad() {
                                                 <td><div className="print:hidden"><AutocompleteCombobox aria-label={`Responsable de la acción ${i + 1}`} placeholder="Buscar usuario…" allowsCustomValue menuTrigger="focus"
                                                     emptyState="Ningún usuario coincide." items={opcionesUsuarios} getItemKey={o => o.id} getItemLabel={o => o.id}
                                                     inputValue={a.responsable} onInputChange={v => accion(i, 'responsable', v)}
-                                                    value={usuarios.includes(a.responsable) ? a.responsable : null} onChange={k => { if (k !== null) accion(i, 'responsable', String(k)) }} /></div><span className="hidden print:inline">{a.responsable || '—'}</span></td>
+                                                    value={usuarios.includes(a.responsable) ? a.responsable : null} onChange={(k: string | number | null) => { if (k !== null) accion(i, 'responsable', String(k)) }} /></div><span className="hidden print:inline">{a.responsable || '—'}</span></td>
                                                 <td><div className="print:hidden"><Input type="date" aria-label={`Fecha límite de la acción ${i + 1}`} value={a.fecha_limite} onChange={e => accion(i, 'fecha_limite', e.target.value)} /></div><span className="hidden print:inline">{a.fecha_limite ? fechaCorta(a.fecha_limite) : '—'}</span></td>
                                                 <td className="text-right">
                                                     <button type="button" aria-label={`Quitar acción ${i + 1}`} className="cursor-pointer rounded-md p-1.5 text-[#71717a] transition hover:bg-[#fde9e8] hover:text-[#e1251b] print:hidden"
@@ -411,7 +414,7 @@ export function InformeNoConformidad() {
                                     <TextField label="Fecha de verificación" type="date" value={ficha.fecha_verificacion} onChange={campo('fecha_verificacion')} />
                                     <fieldset className="lg:col-span-3">
                                         <legend className="mb-2 text-[12.5px] font-medium">¿La acción correctora ha sido eficaz para eliminar la causa raíz?</legend>
-                                        <div className="sm:hidden"><Segmentado opciones={[{ id: 'si', label: 'Sí' }, { id: 'no', label: 'No' }]} valor={ficha.eficaz === true ? 'si' : ficha.eficaz === false ? 'no' : null} onChange={k => setFicha(f => f && { ...f, eficaz: k === 'si' })} descripcion={ficha.eficaz === true ? 'Se cierra la NC definitivamente.' : ficha.eficaz === false ? 'Requiere un nuevo plan de acciones.' : undefined} /></div>
+                                        <div className="sm:hidden"><Segmentado opciones={[{ id: 'si', label: 'Sí' }, { id: 'no', label: 'No' }]} valor={ficha.eficaz === true ? 'si' : ficha.eficaz === false ? 'no' : null} onChange={(k: string | number | null) => setFicha(f => f && { ...f, eficaz: k === 'si' })} descripcion={ficha.eficaz === true ? 'Se cierra la NC definitivamente.' : ficha.eficaz === false ? 'Requiere un nuevo plan de acciones.' : undefined} /></div>
                                         <div className="hidden gap-4 sm:grid sm:grid-cols-2">
                                             <label className="flex cursor-pointer items-center gap-3 rounded-md border border-[#e4e4e7] px-3 py-2 text-[13px] font-medium has-checked:border-[#111111] has-checked:bg-[#f4f4f5]">
                                                 <input type="radio" name="eficacia" className="size-4 accent-[#111111]" checked={ficha.eficaz === true} onChange={() => setFicha(f => f && { ...f, eficaz: true })} /> Sí (se cierra la NC definitivamente)
@@ -446,7 +449,7 @@ export function InformeNoConformidad() {
                                             ) : (
                                                 <p className="text-sm text-[#71717a]">Sin conformidad</p>
                                             )}
-                                            <button type="button" className={btnSecundario + ' mt-auto self-start print:hidden'} onClick={() => setFicha(f => f && { ...f, [`${clave}_fecha`]: fecha ? null : hoy(), [`${clave}_nombre`]: null })}>
+                                            <button type="button" disabled={!puede('aprobar')} className={btnSecundario + ' mt-auto self-start print:hidden'} onClick={() => setFicha(f => f && { ...f, [`${clave}_fecha`]: fecha ? null : hoy(), [`${clave}_nombre`]: null })}>
                                                 {fecha ? 'Retirar conformidad' : 'Dar conformidad'}
                                             </button>
                                         </div>
@@ -455,13 +458,13 @@ export function InformeNoConformidad() {
                             </div>
                             <p className="border-t border-[#f4f4f5] px-5 py-2.5 text-xs text-[#71717a] print:hidden">La NC queda cerrada cuando la acción es eficaz y Calidad da su conformidad. Se registra con tu usuario y la fecha del día al guardar.</p>
                         </section>
-                    </div>
+                    </fieldset>
 
                     {/* Barra de guardado: siempre visible al pie mientras se rellena la ficha */}
                     <div className="barra-acciones max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:basis-[calc(50%-0.375rem)] max-sm:[&>button]:justify-center max-sm:[&>button]:text-[14px] max-sm:[&>button]:mr-0 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur print:hidden">
                         <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo son obligatorios los campos con <span className="text-[#e1251b]">*</span>. El resto se puede completar más adelante.</p>
                         <button type="button" onClick={volver} className={btnSecundario}>Cancelar</button>
-                        <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                        <button type="button" onClick={guardar} disabled={guardando || !puede(ficha.id ? 'editar' : 'crear')} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
                     </div>
                 </>
             )}

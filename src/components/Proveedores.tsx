@@ -1,3 +1,6 @@
+import { useOutletContext } from 'react-router-dom'
+import type { ContextoApp } from '../lib/datos'
+import { tienePermiso } from '../lib/permisos'
 import { useEffect, useState } from 'react'
 import { SearchField, TextField } from '@doscientos/ui'
 import { supabase } from '../lib/auth'
@@ -92,6 +95,8 @@ export function FichaProveedor({ proveedor, onCerrar, onGuardado, onEnvio, onErr
     onEnvio: (id: string) => void
     onError: (mensaje: string) => void
 }) {
+    const { perfil, permisos } = useOutletContext<ContextoApp>()
+    const puedeGuardar = tienePermiso(perfil, permisos, 'proveedores', proveedor ? 'editar' : 'crear')
     const [datos, setDatos] = useState({
         nombre: proveedor?.nombre ?? '', referencia: proveedor?.referencia ?? '', contacto: proveedor?.contacto ?? '',
         telefono: proveedor?.telefono ?? '', email: proveedor?.email ?? '', direccion: proveedor?.direccion ?? '',
@@ -117,6 +122,7 @@ export function FichaProveedor({ proveedor, onCerrar, onGuardado, onEnvio, onErr
     const media = notas.length ? notas.reduce((a, n) => a + n, 0) / notas.length : null
 
     const guardar = async () => {
+        if (!puedeGuardar) return
         const nombre = datos.nombre.trim()
         if (!nombre) { setErrorNombre('Indica el nombre o razón social.'); onError('Revisa los campos marcados.'); return }
         setGuardando(true)
@@ -139,14 +145,14 @@ export function FichaProveedor({ proveedor, onCerrar, onGuardado, onEnvio, onErr
             <div className="mt-6 space-y-6">
                 <section className={tarjeta}>
                     <div className={franja}><h2 className="text-[13px] font-semibold">Datos del proveedor</h2></div>
-                    <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2 xl:grid-cols-3">
+                    <fieldset disabled={!puedeGuardar} className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2 xl:grid-cols-3">
                         <TextField label="Nombre o razón social" placeholder="Ej.: Química del Vallès, S.A." required value={datos.nombre} errorMessage={errorNombre}
                             onChange={v => { setErrorNombre(''); setDatos(d => ({ ...d, nombre: v })) }} />
                         {CAMPOS.map(c => (
                             <TextField key={c.clave} label={c.label} placeholder={c.placeholder} type={c.clave === 'email' ? 'email' : c.clave === 'telefono' ? 'tel' : 'text'}
                                 value={datos[c.clave]} onChange={v => setDatos(d => ({ ...d, [c.clave]: v }))} />
                         ))}
-                    </div>
+                    </fieldset>
                 </section>
 
                 {proveedor && (
@@ -186,7 +192,7 @@ export function FichaProveedor({ proveedor, onCerrar, onGuardado, onEnvio, onErr
             <div className="barra-acciones sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mt-6 flex items-center gap-3 rounded-md border border-[#e4e4e7] bg-white/95 px-5 py-3 backdrop-blur max-sm:[&>button]:min-h-11 max-sm:[&>button]:grow max-sm:[&>button]:justify-center lg:bottom-0 print:hidden">
                 <p className="mr-auto text-xs text-[#71717a] max-sm:hidden">Solo es obligatorio el nombre.{proveedor && ' Si lo cambias, se cambia también en sus envíos.'}</p>
                 <button type="button" onClick={onCerrar} className={btnSecundario}>Cancelar</button>
-                <button type="button" onClick={guardar} disabled={guardando} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+                <button type="button" onClick={guardar} disabled={guardando || !puedeGuardar} className={btnPrimario}>{guardando ? 'Guardando…' : 'Guardar'}</button>
             </div>
         </>
     )

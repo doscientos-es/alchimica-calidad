@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
+import { Configuracion } from './pages/Configuracion'
 import { Panel } from './pages/Panel.tsx'
 import { ControlCalidad } from './pages/ControlCalidad.tsx'
 import { AperturaReclamaciones } from './pages/AperturaReclamaciones.tsx'
@@ -24,6 +25,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/proveedores" element={<AsistenteProveedores/>}/>
           <Route path="/no-conformidad" element={<InformeNoConformidad/>}/>
           <Route path="/admin" element={<Admin/>}/>
+          <Route path="/configuracion" element={<Configuracion/>}/>
         </Route>
       </Routes>
     </BrowserRouter>

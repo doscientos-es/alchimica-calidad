@@ -1,9 +1,10 @@
+import type { Perfil, Permiso } from './permisos'
 import { supabase } from './auth'
 
 /** Perfil del usuario con sesión, que App pasa a cada página por el Outlet. */
 // fichaAbierta: identificador de la ficha abierta en la página (se muestra en la barra superior)
 export type FichaAbierta = { id: string; volver: () => void } | null
-export type ContextoApp = { perfil: { rol: string; nombre: string | null } | null; setFichaAbierta: (f: FichaAbierta) => void }
+export type ContextoApp = { perfil: Perfil | null; permisos: Permiso[]; setFichaAbierta: (f: FichaAbierta) => void }
 
 /** Fecha de hoy en formato AAAA-MM-DD (hora local). */
 export const hoy = () => {
